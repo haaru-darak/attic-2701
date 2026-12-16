@@ -175,7 +175,7 @@
          const sc = parseSpineColors(b.spineColor);
          return `
        <div data-pick-book="${idx}" style="
-         width:56px; min-height:195px; background:${esc(sc.fc)};
+         width:56px; min-height:195px; background:${esc(sc.bg)};
          color:${esc(sc.fg)}; border-radius:6px 6px 3px 3px; padding:12px 6px;
          cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:space-between;
          box-shadow: -3px 4px 10px rgba(0,0,0,0.35), inset 4px 0 6px rgba(255,255,255,0.16);
@@ -225,7 +225,7 @@
 
       box.innerHTML = `
         <div style="display:flex; gap:18px; flex-wrap:wrap; background:#fffdf8; padding:18px; border-radius:14px; border:1px solid #dcc9ad;">
-          <div style="width:125px; height:178px; border-radius:8px; overflow:hidden; flex-shrink:0; background:${esc(book.spineColor || '#6b4423')}; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 8px 18px rgba(0,0,0,0.2);">
+          <div style="width:125px; height:178px; border-radius:8px; overflow:hidden; flex-shrink:0; background:${esc(sc.bg)}; display:flex; align-items:center; justify-content:center; color:${esc(sc.fg)}; box-shadow:0 8px 18px rgba(0,0,0,0.2);">
             ${
               book.coverUrl
                 ? `<img src="${esc(book.coverUrl)}" alt="${esc(book.title)}" style="width:100%; height:100%; object-fit:cover;" />`
