@@ -46,6 +46,25 @@
     return list.find((t) => t.id.trim() === cleanId) || { id: 'fountain_pen', icon: '🖋️', name: '빈티지 만년필' };
   }
 
+  // 책등 색상('배경색|글자색') 분리 및 밝기에 따른 자동 글자색 계산
+  function getAutoContrastColor(hexBg) {
+    const hex = String(hexBg || '#6b4423').replace('#', '');
+    if (hex.length !== 6) return '#fff6e5';
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    const yiq = (r * 299 + g * 587 + b * 114) / 1000;
+    return yiq >= 155 ? '#291b12' : '#fff6e5';
+  }
+
+  function parseSpineColors(spineColorStr) {
+    const raw = String(spineColorStr || '#6b4423').trim();
+    const parts = raw.split('|');
+    const bg = parts[0] || '#6b4423';
+    const fg = parts[1] || getAutoContrastColor(bg);
+    return { bg: bg, fg: fg };
+  }
+
   function renderBookSelectorHtml(selectedBookId, selectId) {
     const books = getBooks();
     if (!books.length) {
@@ -151,25 +170,26 @@
 
   function renderSeasonBooksTab(container, books) {
     const spinesHtml = books.length
-      ? books
-          .map(
-            (b, idx) => `
-          <div data-pick-book="${idx}" style="
-            width:56px; min-height:195px; background:${esc(b.spineColor || '#6b4423')};
-            color:#fff6e5; border-radius:6px 6px 3px 3px; padding:12px 6px;
-            cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:space-between;
-            box-shadow: -3px 4px 10px rgba(0,0,0,0.35), inset 4px 0 6px rgba(255,255,255,0.16);
-            border:1px solid rgba(255,235,190,0.3); transition:transform 0.2s;
-          " onmouseover="this.style.transform='translateY(-8px)'" onmouseout="this.style.transform='translateY(0)'">
-            <span style="font-size:0.7rem; background:rgba(0,0,0,0.35); padding:2px 6px; border-radius:99px;">${b.monthNo}월</span>
-            <span style="writing-mode:vertical-rl; text-orientation:mixed; font-family:var(--serif); font-weight:700; font-size:0.9rem; letter-spacing:0.06em; max-height:130px; overflow:hidden;">
-              ${esc(b.title)}
-            </span>
-            <span style="font-size:0.65rem; opacity:0.8;">📖</span>
-          </div>`
-          )
-          .join('')
-      : `<p style="color:#ffe4b5;">아직 꽂힌 시즌 도서가 없습니다.</p>`;
+   ? books
+       .map((b, idx) => {
+         const sc = parseSpineColors(b.spineColor);
+         return `
+       <div data-pick-book="${idx}" style="
+         width:56px; min-height:195px; background:${esc(sc.fc)};
+         color:${esc(sc.fg)}; border-radius:6px 6px 3px 3px; padding:12px 6px;
+         cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:space-between;
+         box-shadow: -3px 4px 10px rgba(0,0,0,0.35), inset 4px 0 6px rgba(255,255,255,0.16);
+         border:1px solid rgba(255,235,190,0.3); transition:transform 0.2s;
+       " onmouseover="this.style.transform='translateY(-8px)'" onmouseout="this.style.transform='translateY(0)'">
+         <span style="font-size:0.7rem; background:rgba(0,0,0,0.18); color:${esc(sc.fg)}; padding:2px 6px; border-radius:99px;">${b.monthNo}월</span>
+         <span style="writing-mode:vertical-rl; text-orientation:mixed; font-family:var(--serif); font-weight:700; font-size:0.9rem; letter-spacing:0.06em; max-height:130px; overflow:hidden;">
+           ${esc(b.title)}
+         </span>
+         <span style="font-size:0.65rem; opacity:0.8;">📖</span>
+       </div>`;
+       })
+       .join('')
+   : `<p style="color:#ffe4b5;">아직 꽂힌 시즌 도서가 없습니다.</p>`;
 
     container.innerHTML = `
       <div style="background:linear-gradient(180deg, #4b3120 0%, #342114 90%); padding:20px 20px 14px; border-radius:14px; border-bottom:10px solid #24150c; margin-bottom:18px;">
@@ -201,6 +221,7 @@
       const kyobo = book.kyoboUrl || `https://search.kyobobook.co.kr/search?keyword=${encodeURIComponent(book.title)}`;
       const aladin = book.aladinUrl || `https://www.aladin.co.kr/search/wsearchresult.aspx?SearchTarget=All&SearchWord=${encodeURIComponent(book.title)}`;
       const yes24 = `https://www.yes24.com/Product/Search?domain=ALL&query=${encodeURIComponent(book.title)}`;
+      const sc = parseSpineColors(book.spineColor);
 
       box.innerHTML = `
         <div style="display:flex; gap:18px; flex-wrap:wrap; background:#fffdf8; padding:18px; border-radius:14px; border:1px solid #dcc9ad;">
@@ -291,22 +312,23 @@
 
     // 선택된 멤버의 책장 책등 & 4가지 활동 모아보기
     const bookSpines = books
-      .map((b) => {
-        const st = getBookMissionStatus(activeMember.uid, b.bookId);
-        if (st.count === 0) return ''; // 아직 활동을 시작하지 않은 책은 빈 자리로 둠
-        return `
-        <div data-mem-book="${esc(b.bookId)}" style="
-          width:54px; min-height:175px; background:${esc(b.spineColor || '#5e3c23')}; color:#fff8eb;
-          border-radius:5px; padding:10px 5px; cursor:pointer; position:relative;
-          display:flex; flex-direction:column; align-items:center; justify-content:space-between;
-          box-shadow:-2px 4px 8px rgba(0,0,0,0.35);
-        " title="클릭해서 기록 모아보기 & 완독 티켓 발급">
-          <span>${st.all4 ? '⭐' : `${st.count}/4`}</span>
-          <span style="writing-mode:vertical-rl; font-family:var(--serif); font-size:0.84rem; font-weight:700; max-height:115px; overflow:hidden;">${esc(b.title)}</span>
-          <span style="font-size:0.65rem;">${b.monthNo}월</span>
-        </div>`;
-      })
-      .join('');
+   .map((b) => {
+     const st = getBookMissionStatus(activeMember.uid, b.bookId);
+     if (st.count === 0) return '';
+     const sc = parseSpineColors(b.spineColor);
+     return `
+     <div data-mem-book="${esc(b.bookId)}" style="
+       width:54px; min-height:175px; background:${esc(sc.bg)}; color:${esc(sc.fg)};
+       border-radius:5px; padding:10px 5px; cursor:pointer; position:relative;
+       display:flex; flex-direction:column; align-items:center; justify-content:space-between;
+       box-shadow:-2px 4px 8px rgba(0,0,0,0.35);
+     " title="클릭해서 기록 모아보기 & 완독 티켓 발급">
+       <span>${st.all4 ? '⭐' : `${st.count}/4`}</span>
+       <span style="writing-mode:vertical-rl; font-family:var(--serif); font-size:0.84rem; font-weight:700; max-height:115px; overflow:hidden;">${esc(b.title)}</span>
+       <span style="font-size:0.65rem;">${b.monthNo}월</span>
+     </div>`;
+   })
+   .join('');
 
     // 멤버가 작성한 전체 기록 카드
     const myAllRecs = ((Attic.data && Attic.data.records) || []).filter((r) => r.memberUid === activeMember.uid);
@@ -1228,35 +1250,58 @@
     } else if (tab === 'BOOKS') {
       body.innerHTML = `
         <div style="display:grid; gap:9px; background:#fffdf9; padding:14px; border-radius:12px; border:1px solid #dcc9ad;">
-          <div style="display:flex; gap:8px;">
-            <select id="adm-b-month" class="select-field" style="width:120px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="adm-b-month" class="select-field" style="width:110px;">
               <option value="1">1월차</option><option value="2">2월차</option><option value="3">3월차</option><option value="4">4월차</option><option value="5">5월차</option>
             </select>
-            <input id="adm-b-title" class="input-field" placeholder="도서 제목" />
-            <input id="adm-b-author" class="input-field" style="width:160px;" placeholder="저자명" />
+            <input id="adm-b-title" class="input-field" style="flex:1; min-width:180px;" placeholder="도서 제목" />
+            <input id="adm-b-author" class="input-field" style="width:150px;" placeholder="저자명" />
           </div>
-          <div style="display:flex; gap:8px;">
-            <input id="adm-b-cover" class="input-field" placeholder="책 표지 이미지 URL (선택)" />
-            <input id="adm-b-color" type="color" value="#6b4423" style="width:56px; height:38px; border:none; cursor:pointer;" title="책장 책등 색상" />
-            <input id="adm-b-date" type="date" class="input-field" style="width:165px;" title="북토크 날짜" />
-            <input id="adm-b-attcode" class="input-field" style="width:140px;" placeholder="출석암호(ATTEND_1)" />
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input id="adm-b-cover" class="input-field" style="flex:1; min-width:180px;" placeholder="책 표지 이미지 URL (선택)" />
+            <label style="display:flex; align-items:center; gap:4px; font-size:0.8rem; background:#f3e8d6; padding:3px 8px; border-radius:8px;">
+              책등색 <input id="adm-b-color" type="color" value="#6b4423" style="width:34px; height:30px; border:none; cursor:pointer; background:none;" title="책등 배경 색상" />
+            </label>
+            <label style="display:flex; align-items:center; gap:4px; font-size:0.8rem; background:#f3e8d6; padding:3px 8px; border-radius:8px;">
+              글씨색 <input id="adm-b-textcolor" type="color" value="#fff6e5" style="width:34px; height:30px; border:none; cursor:pointer; background:none;" title="책등 글씨 색상" />
+            </label>
+            <input id="adm-b-date" type="date" class="input-field" style="width:150px;" title="북토크 날짜" />
+            <input id="adm-b-attcode" class="input-field" style="width:130px;" placeholder="출석암호(ATTEND_1)" />
           </div>
-          <div style="display:flex; gap:8px;">
-            <input id="adm-b-kyobo" class="input-field" placeholder="교보문고 링크 (비워두면 제목 자동검색)" />
-            <input id="adm-b-aladin" class="input-field" placeholder="알라딘 링크 (비워두면 제목 자동검색)" />
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <input id="adm-b-kyobo" class="input-field" style="flex:1;" placeholder="교보문고 링크 (비워두면 제목 자동검색)" />
+            <input id="adm-b-aladin" class="input-field" style="flex:1;" placeholder="알라딘 링크 (비워두면 제목 자동검색)" />
           </div>
           <textarea id="adm-b-note" class="textarea-field" rows="3" placeholder="클럽장의 책 선정 이유 및 큐레이션 소개글"></textarea>
           <button id="adm-btn-save-book" class="btn-primary">📚 서가에 도서 등록 / 수정 저장</button>
         </div>
       `;
 
+      // 책등 배경색을 변경하면 밝기를 계산해 잘 보이는 글씨색을 자동 추천
+      document.getElementById('adm-b-color').addEventListener('input', (e) => {
+        document.getElementById('adm-b-textcolor').value = getAutoContrastColor(e.target.value);
+      });
+
       const fillFormByMonth = (mNo) => {
         const exist = getBooks().find((b) => Number(b.monthNo) === Number(mNo));
-        if (!exist) return;
+        if (!exist) {
+          document.getElementById('adm-b-title').value = '';
+          document.getElementById('adm-b-author').value = '';
+          document.getElementById('adm-b-cover').value = '';
+          document.getElementById('adm-b-color').value = '#6b4423';
+          document.getElementById('adm-b-textcolor').value = '#fff6e5';
+          document.getElementById('adm-b-date').value = '';
+          document.getElementById('adm-b-kyobo').value = '';
+          document.getElementById('adm-b-aladin').value = '';
+          document.getElementById('adm-b-note').value = '';
+          return;
+        }
+        const sc = parseSpineColors(exist.spineColor);
         document.getElementById('adm-b-title').value = exist.title || '';
         document.getElementById('adm-b-author').value = exist.author || '';
         document.getElementById('adm-b-cover').value = exist.coverUrl || '';
-        document.getElementById('adm-b-color').value = exist.spineColor || '#6b4423';
+        document.getElementById('adm-b-color').value = sc.bg;
+        document.getElementById('adm-b-textcolor').value = sc.fg;
         document.getElementById('adm-b-date').value = exist.booktalkDate || '';
         document.getElementById('adm-b-kyobo').value = exist.kyoboUrl || '';
         document.getElementById('adm-b-aladin').value = exist.aladinUrl || '';
@@ -1268,13 +1313,15 @@
       document.getElementById('adm-btn-save-book').onclick = async () => {
         const mNo = Number(document.getElementById('adm-b-month').value);
         const exist = getBooks().find((b) => Number(b.monthNo) === mNo);
+        const bgCol = document.getElementById('adm-b-color').value;
+        const fgCol = document.getElementById('adm-b-textcolor').value;
         const bookData = {
           monthNo: mNo,
           bookId: exist ? exist.bookId : undefined,
           title: document.getElementById('adm-b-title').value.trim(),
           author: document.getElementById('adm-b-author').value.trim(),
           coverUrl: document.getElementById('adm-b-cover').value.trim(),
-          spineColor: document.getElementById('adm-b-color').value,
+          spineColor: `${bgCol}|${fgCol}`,
           booktalkDate: document.getElementById('adm-b-date').value,
           attendanceCode: document.getElementById('adm-b-attcode').value.trim(),
           kyoboUrl: document.getElementById('adm-b-kyobo').value.trim(),

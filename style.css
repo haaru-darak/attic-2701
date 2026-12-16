@@ -547,3 +547,34 @@ html, body {
     transition-duration: 0.15s !important;
   }
 }
+
+/* ================= 5. 버튼·모달 텍스트 커서(캐럿) 깜빡임 방지 ================= */
+body,
+button,
+.hotspot,
+.hud-pill,
+.dock-btn,
+.tab-chip,
+.modal-header,
+.pull-ring {
+  -webkit-user-select: none;
+  user-select: none;
+  caret-color: transparent;
+}
+
+/* 실제 글자를 입력하거나 복사해야 하는 영역만 커서 및 드래그 허용 */
+input,
+textarea,
+select,
+.modal-body p,
+.modal-body div,
+.modal-body span,
+code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+input,
+textarea {
+  caret-color: auto;
+}
