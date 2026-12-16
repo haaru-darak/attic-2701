@@ -935,58 +935,169 @@
     });
   }
 
-  /* ================= 7. 빈티지 진공관 라디오 4채널 & ASMR 믹서 ================= */
-  const SYNTH_CHORDS = [
-    [[261.6, 329.6, 392.0, 493.9], [220.0, 261.6, 329.6, 392.0], [174.6, 220.0, 261.6, 349.2], [196.0, 246.9, 293.7, 392.0]],
-    [[293.7, 369.9, 440.0], [246.9, 293.7, 369.9], [196.0, 246.9, 329.6], [220.0, 277.2, 329.6]],
-    [[261.6, 311.1, 392.0], [207.6, 261.6, 311.1], [233.1, 293.7, 349.2], [196.0, 246.9, 293.7]],
-    [[220.0, 261.6, 329.6, 415.3], [196.0, 246.9, 311.1, 392.0], [174.6, 220.0, 261.6, 329.6], [164.8, 207.6, 246.9, 329.6]]
+/* ================= 7. 빈티지 진공관 라디오 4채널 & ASMR 믹서 (사운드 보강판) ================= */
+  const SYNTH_CHANNELS = [
+    {
+      // Ch 1. 다락방 Lo-Fi 독서 음악 (따뜻한 메이저7 & 멜로디)
+      tempoMs: 2400,
+      wave: 'triangle',
+      chords: [
+        [261.63, 329.63, 392.00, 493.88], // Cmaj7
+        [220.00, 261.63, 329.63, 392.00], // Am7
+        [174.61, 220.00, 261.63, 349.23], // Fmaj7
+        [196.00, 246.94, 293.66, 349.23]  // G7
+      ],
+      melody: [523.25, 587.33, 659.25, 587.33, 523.25, 493.88, 440.00, 392.00]
+    },
+    {
+      // Ch 2. 창가 빗소리와 어쿠스틱 (차분한 서정적 진행)
+      tempoMs: 2800,
+      wave: 'sine',
+      chords: [
+        [293.66, 369.99, 440.00, 554.37], // Dmaj7
+        [246.94, 293.66, 369.99, 440.00], // Bm7
+        [196.00, 246.94, 293.66, 369.99], // Gmaj7
+        [220.00, 277.18, 329.63, 392.00]  // A7
+      ],
+      melody: [587.33, 659.25, 739.99, 659.25, 587.33, 554.37, 493.88, 440.00]
+    },
+    {
+      // Ch 3. 타닥타닥 화로 장작과 피아노 (포근한 왈츠풍 톤)
+      tempoMs: 2600,
+      wave: 'triangle',
+      chords: [
+        [233.08, 293.66, 349.23, 440.00], // Bbmaj7
+        [196.00, 233.08, 293.66, 349.23], // Gm7
+        [155.56, 196.00, 233.08, 293.66], // Ebmaj7
+        [174.61, 220.00, 261.63, 349.23]  // F7
+      ],
+      melody: [466.16, 523.25, 587.33, 698.46, 587.33, 523.25, 466.16, 440.00]
+    },
+    {
+      // Ch 4. 심야 빈티지 재즈 라디오 (깊은 마이너 나인 화성)
+      tempoMs: 3000,
+      wave: 'sine',
+      chords: [
+        [220.00, 261.63, 329.63, 392.00], // Am7
+        [146.83, 220.00, 261.63, 349.23], // Dm7
+        [196.00, 246.94, 293.66, 349.23], // G7
+        [164.81, 207.65, 246.94, 329.63]  // E7
+      ],
+      melody: [440.00, 523.25, 493.88, 440.00, 392.00, 349.23, 329.63, 293.66]
+    }
   ];
 
-  function startRadioChannel(chIdx) {
+  // 주파수 맞출 때 짧은 아날로그 다이얼 클릭음
+  function playRadioTuningClick(ctx) {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.06);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.08);
+  }
+
+  async function startRadioChannel(chIdx) {
     stopRadioOnly();
+    const ctx = ensureAudioCtx();
+    if (ctx && ctx.state === 'suspended') {
+      try { await ctx.resume(); } catch (_) {}
+    }
+
     Attic.audio.channelIdx = chIdx;
     Attic.audio.radioPlaying = true;
+    if (typeof updateRadioVisualFx === 'function') updateRadioVisualFx();
+
+    if (ctx) {
+      Attic.audio.masterGain.gain.value = Attic.audio.volume;
+      playRadioTuningClick(ctx);
+    }
 
     const channels = (Attic.data && Attic.data.config && Attic.data.config.bgmChannels) || [];
     const ch = channels[chIdx] || {};
     const customUrl = String(ch.url || '').trim();
 
+    // 시트 Config에 외부 MP3 / 인터넷 라디오 스트림 URL이 입력되어 있으면 우선 재생
     if (customUrl) {
-      const audio = new Audio(customUrl);
+      const audio = new Audio();
+      audio.crossOrigin = 'anonymous';
+      audio.src = customUrl;
       audio.loop = true;
       audio.volume = Attic.audio.volume;
-      audio.play().catch(() => Attic.toast('음원 스트리밍 주소를 확인해 주세요.'));
       Attic.audio.extAudio = audio;
-      return;
+      try {
+        await audio.play();
+        return;
+      } catch (_) {
+        Attic.toast('외부 스트림 연결이 지연되어 다락방 내장 진공관 연주로 전환합니다.');
+        Attic.audio.extAudio = null;
+      }
     }
 
-    const ctx = ensureAudioCtx();
+    // 내장 로파이 일렉트릭 피아노(EP) + 잔잔한 아르페지오 멜로디 연주
     if (!ctx) return;
     let step = 0;
-    const prog = SYNTH_CHORDS[chIdx % SYNTH_CHORDS.length];
+    const preset = SYNTH_CHANNELS[chIdx % SYNTH_CHANNELS.length];
+    const durSec = preset.tempoMs / 1000;
 
-    const playChord = () => {
+    const playBar = () => {
       if (!Attic.audio.radioPlaying) return;
       const now = ctx.currentTime;
-      const notes = prog[step % prog.length];
+      const notes = preset.chords[step % preset.chords.length];
+      const melNote = preset.melody[step % preset.melody.length];
+      const melNote2 = preset.melody[(step + 3) % preset.melody.length];
       step++;
-      notes.forEach((freq) => {
+
+      // 따뜻한 로우패스 필터로 진공관 음색 구현
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1150, now);
+      filter.connect(Attic.audio.masterGain);
+
+      // 1) 화음 패드 (부드럽게 아르페지오로 펼쳐치기)
+      notes.forEach((freq, i) => {
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(freq, now);
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.linearRampToValueAtTime(0.055, now + 0.45);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 3.1);
-        osc.connect(g).connect(Attic.audio.masterGain);
-        osc.start(now);
-        osc.stop(now + 3.2);
+        const startAt = now + i * 0.07;
+        osc.type = preset.wave;
+        osc.frequency.setValueAtTime(freq, startAt);
+
+        g.gain.setValueAtTime(0.001, startAt);
+        g.gain.linearRampToValueAtTime(0.16, startAt + 0.18);
+        g.gain.exponentialRampToValueAtTime(0.015, startAt + durSec * 0.95);
+        g.gain.exponentialRampToValueAtTime(0.0008, startAt + durSec + 0.3);
+
+        osc.connect(g).connect(filter);
+        osc.start(startAt);
+        osc.stop(startAt + durSec + 0.35);
+      });
+
+      // 2) 잔잔한 오르골/EP 상단 멜로디 두 음
+      [
+        { f: melNote, delay: 0.35 },
+        { f: melNote2, delay: durSec * 0.55 }
+      ].forEach((m) => {
+        const mOsc = ctx.createOscillator();
+        const mGain = ctx.createGain();
+        const t0 = now + m.delay;
+        mOsc.type = 'sine';
+        mOsc.frequency.setValueAtTime(m.f, t0);
+        mGain.gain.setValueAtTime(0.001, t0);
+        mGain.gain.linearRampToValueAtTime(0.14, t0 + 0.05);
+        mGain.gain.exponentialRampToValueAtTime(0.001, t0 + 1.25);
+        mOsc.connect(mGain).connect(filter);
+        mOsc.start(t0);
+        mOsc.stop(t0 + 1.3);
       });
     };
-    playChord();
-    Attic.audio.synthTimer = setInterval(playChord, 3200);
-    updateRadioVisualFx();
+
+    playBar();
+    Attic.audio.synthTimer = setInterval(playBar, preset.tempoMs);
   }
 
   function stopRadioOnly() {
@@ -999,7 +1110,7 @@
       Attic.audio.extAudio.pause();
       Attic.audio.extAudio = null;
     }
-    updateRadioVisualFx();
+    if (typeof updateRadioVisualFx === 'function') updateRadioVisualFx();
   }
 
   function toggleAsmr(kind, turnOn) {
@@ -1011,7 +1122,9 @@
     if (!turnOn) {
       item.on = false;
       if (item.node) { try { item.node.stop(); } catch (_) {} item.node.disconnect(); item.node = null; }
+      if (item.lfo) { try { item.lfo.stop(); } catch (_) {} item.lfo.disconnect(); item.lfo = null; }
       if (item.timer) { clearInterval(item.timer); item.timer = null; }
+      if (typeof updateRadioVisualFx === 'function') updateRadioVisualFx();
       return;
     }
 
@@ -1029,15 +1142,15 @@
       let last = 0;
       for (let i = 0; i < bufSize; i++) {
         const w = Math.random() * 2 - 1;
-        out[i] = (last + 0.05 * w) / 1.05;
-        last = out[i];
+        out[i] = ((last + 0.06 * w) / 1.06) * 2.4;
+        last = out[i] / 2.4;
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       src.loop = true;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 950;
+      filter.frequency.value = 1100;
       src.connect(filter).connect(gain);
       src.start();
       item.node = src;
@@ -1047,29 +1160,35 @@
         const now = ctx.currentTime;
         const osc = ctx.createOscillator();
         const g = ctx.createGain();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(90 + Math.random() * 220, now);
-        g.gain.setValueAtTime(item.vol * 0.14, now);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(120 + Math.random() * 320, now);
+        g.gain.setValueAtTime(item.vol * 0.28, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
         osc.connect(g).connect(ctx.destination);
         osc.start(now);
-        osc.stop(now + 0.05);
-      }, 190);
+        osc.stop(now + 0.06);
+      }, 170);
     } else if (kind === 'purr') {
+      // 일반 스피커에서도 따뜻한 진동음이 잘 들리도록 triangle 배음(65Hz) + 호흡 LFO 적용
       const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = 34;
-      lfo.frequency.value = 2.2;
-      lfoGain.gain.value = 0.18;
+      osc.type = 'triangle';
+      osc.frequency.value = 58;
+      filter.type = 'lowpass';
+      filter.frequency.value = 190;
+      lfo.frequency.value = 1.8;
+      lfoGain.gain.value = 0.22;
+      gain.gain.value = 0.28;
       lfo.connect(lfoGain).connect(gain.gain);
-      osc.connect(gain);
+      osc.connect(filter).connect(gain);
       osc.start();
       lfo.start();
       item.node = osc;
+      item.lfo = lfo;
     }
-    updateRadioVisualFx();
+    if (typeof updateRadioVisualFx === 'function') updateRadioVisualFx();
   }
 
   function stopAllAudio() {
