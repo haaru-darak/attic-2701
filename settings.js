@@ -10,8 +10,8 @@ window.ATTIC_CONFIG = {
 
   // 2. 배경 이미지 경로 (나중에 창문 유리를 투명 PNG로 따시면 WINDOW_TRANSPARENT_PNG를 true로 바꾸세요!)
   IMAGES: {
-    ENTRY_BG: './images/entry_bg.png',
-    MAIN_BG: './images/attic_main.png',
+    ENTRY_BG: './images/entry_bg.webp',
+    MAIN_BG: './images/attic_main.webp',
     BG_SCALE: 1.0,
     WINDOW_TRANSPARENT_PNG: false
   },
