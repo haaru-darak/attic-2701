@@ -708,39 +708,92 @@
   }
 
   /* ================= 6. 실제 일출/일몰 천문 공식 & 12단계 조명·24절기·날씨 ================= */
-  const SOLAR_TERMS_24 = [
-    [1, 5, '소한'], [1, 20, '대한'], [2, 4, '입춘'], [2, 19, '우수'],
-    [3, 5, '경칩'], [3, 20, '춘분'], [4, 5, '청명'], [4, 20, '곡우'],
-    [5, 5, '입하'], [5, 21, '소만'], [6, 6, '망종'], [6, 21, '하지'],
-    [7, 7, '소서'], [7, 23, '대서'], [8, 7, '입추'], [8, 23, '처서'],
-    [9, 8, '백로'], [9, 23, '추분'], [10, 8, '한로'], [10, 23, '상강'],
-    [11, 7, '입동'], [11, 22, '소설'], [12, 7, '대설'], [12, 22, '동지']
+  const REGION_KEY = 'ATTIC_REGION_V1';
+  const REGIONS_KR = [
+    { id: 'SEOUL',   name: '서울',      lat: 37.57, lon: 126.98 },
+    { id: 'GYEONGGI',name: '경기·인천', lat: 37.45, lon: 126.70 },
+    { id: 'GANGWON', name: '강원',      lat: 37.75, lon: 128.88 },
+    { id: 'CHUNG',   name: '대전·충청', lat: 36.35, lon: 127.38 },
+    { id: 'DAEGU',   name: '대구·경북', lat: 35.87, lon: 128.60 },
+    { id: 'BUSAN',   name: '부산·경남', lat: 35.18, lon: 129.07 },
+    { id: 'GWANGJU', name: '광주·전라', lat: 35.16, lon: 126.85 },
+    { id: 'JEJU',    name: '제주',      lat: 33.50, lon: 126.53 }
   ];
 
-  function getCurrentSolarTerm(date) {
-    const m = date.getMonth() + 1;
-    const d = date.getDate();
-    const md = m * 100 + d;
-    let current = '동지';
-    for (let i = 0; i < SOLAR_TERMS_24.length; i++) {
-      const [sm, sd, name] = SOLAR_TERMS_24[i];
-      if (md >= sm * 100 + sd) current = name;
-    }
-    return current;
+  function getSelectedRegion() {
+    const savedId = localStorage.getItem(REGION_KEY) || 'SEOUL';
+    return REGIONS_KR.find((r) => r.id === savedId) || REGIONS_KR[0];
   }
 
-  function computeSunriseSunset(date, latDeg) {
+  // 태양황경(15도 간격, 춘분=0도 기준)으로 정의한 24절기와 감성 엽서
+  // 배열 순서는 황경 0도(춘분)부터 345도(경칩)까지 15도 단위입니다.
+  const SOLAR_TERMS_BY_LON = [
+    ['춘분', '낮과 밤의 길이가 나란해지는 날, 따스해진 다락방 햇살 아래 여유롭게 책갈피를 꽂아둡니다.'],       // 0°
+    ['청명', '하늘이 맑고 투명하게 개인 날, 창문을 활짝 열고 봄바람과 함께 활자를 음미해 보세요.'],          // 15°
+    ['곡우', '봄비가 내려 온 대지를 촉촉이 적시는 무렵, 마음에도 잔잔한 문장 하나가 스며듭니다.'],           // 30°
+    ['입하', '신록이 우거지며 초여름의 기운이 일렁이는 때, 시원한 차 한 잔과 함께 독서하기 좋습니다.'],       // 45°
+    ['소만', '햇볕이 풍성해지고 초목이 무성해지는 계절, 다락방 창가에도 초록빛 그늘이 깊어집니다.'],          // 60°
+    ['망종', '부지런히 씨앗을 뿌리고 거두는 시기, 오늘 읽은 한 페이지가 마음속 작은 씨앗이 됩니다.'],         // 75°
+    ['하지', '일 년 중 해가 가장 길게 머무는 날, 늦은 저녁까지 환한 창가에서 긴 이야기를 따라가 봅니다.'],     // 90°
+    ['소서', '본격적인 여름 더위가 시작되는 무렵, 조용한 다락방 그늘에서 책 속으로 짧은 피서를 떠납니다.'],    // 105°
+    ['대서', '여름이 가장 뜨겁게 타오르는 날, 시원한 빗소리 ASMR을 켜두고 문장 속에 잠시 쉬어가세요.'],       // 120°
+    ['입추', '한낮의 열기 속에서도 저녁이면 서늘한 가을바람이 책장을 살짝 흔들고 지나갑니다.'],              // 135°
+    ['처서', '더위가 물러가고 풀벌레 소리가 선명해지는 계절, 독서의 계절이 조용히 문을 엽니다.'],            // 150°
+    ['백로', '밤사이 풀잎에 맑은 이슬이 맺히는 무렵, 깊어진 밤공기와 함께 사색에 잠기기 좋은 때입니다.'],     // 165°
+    ['추분', '낮보다 밤이 조금씩 길어지기 시작하는 날, 스탠드 불빛 아래 책 읽는 시간이 더욱 달콤해집니다.'],   // 180°
+    ['한로', '찬 이슬이 맺히고 단풍이 짙어지는 가을의 한복판, 따뜻한 홍차와 시집 한 권이 잘 어울립니다.'],    // 195°
+    ['상강', '서리가 내리고 가을이 깊어가는 밤, 코타츠의 온기가 슬슬 그리워지는 계절입니다.'],               // 210°
+    ['입동', '겨울의 문턱에 들어서는 날, 다락방 무쇠 화로에 첫 장작불을 지피고 둘러앉습니다.'],              // 225°
+    ['소설', '살얼음이 얼고 첫눈 소식이 들려오는 무렵, 귤을 까먹으며 이야기 나누기 좋은 밤입니다.'],          // 240°
+    ['대설', '창밖으로 함박눈이 소복이 쌓이는 계절, 화로 곁에서 두꺼운 소설 한 권에 푹 빠져보세요.'],         // 255°
+    ['동지', '일 년 중 가장 긴 밤을 지나 다시 해가 길어지는 날, 긴 겨울밤을 따뜻한 문장들로 채워봅니다.'],     // 270°
+    ['소한', '일 년 중 가장 매서운 추위가 찾아오는 무렵, 다락방 담요 속이 가장 아늑해지는 때입니다.'],        // 285°
+    ['대한', '겨울의 마지막 큰 추위를 지나며, 얼음장 아래로 봄을 기다리는 문장들을 읽어 내려갑니다.'],        // 300°
+    ['입춘', '찬 바람 끝자락에 봄기운이 스미기 시작하는 날, 새로운 책장을 설레는 마음으로 넘겨봅니다.'],      // 315°
+    ['우수', '눈이 녹아 봄비가 된다는 절기, 창가를 적시는 빗소리와 함께 차분히 책 읽기 좋은 계절입니다.'],    // 330°
+    ['경칩', '겨우내 움츠렸던 만물이 기지개를 켜듯, 잠들어 있던 생각들이 책 속에서 깨어납니다.']            // 345°
+  ];
+
+  // J2000.0 천문 역학 공식으로 실제 태양황경(0~360도)을 구해 매년 정확한 절기 판별
+  function getSolarLongitude(date) {
+    // KST(한국 시간) 당일 자정~현재 시각의 실제 UTC 밀리초를 율리우스일(JD)로 변환
+    const jd = date.getTime() / 86400000 + 2440587.5;
+    const n = jd - 2451545.0; // 2000년 1월 1일 12:00 TT 기준 경과일
+    const rad = Math.PI / 180;
+
+    // 평균 황경(L)과 평균 근점이각(g)
+    const L = (280.460 + 0.9856474 * n) % 360;
+    const g = ((357.528 + 0.9856003 * n) % 360) * rad;
+
+    // 타원 궤도 보정(중심차)을 반영한 실제 태양황경(lambda)
+    let lambda = L + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g);
+    lambda = ((lambda % 360) + 360) % 360;
+    return lambda;
+  }
+
+  function getCurrentSolarTermObj(date) {
+    // 한국 달력은 '절입 시각이 속한 날짜(KST 기준 그날 23:59:59 전까지 진입하면 당일이 절기)' 기준이므로
+    // 당일 KST 23:59 기준으로 태양황경을 체크하면 달력 날짜와 오차 없이 일치합니다.
+    const kstEndOfDay = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59);
+    const lon = getSolarLongitude(kstEndOfDay);
+    const idx = Math.floor(lon / 15) % 24;
+    const picked = SOLAR_TERMS_BY_LON[idx];
+    return { name: picked[0], desc: picked[1] };
+  }
+  function computeSunriseSunset(date, latDeg, lonDeg) {
     const start = new Date(date.getFullYear(), 0, 0);
     const dayOfYear = Math.floor((date - start) / 86400000);
     const rad = Math.PI / 180;
     const decl = 23.44 * Math.sin(((360 / 365) * (dayOfYear - 81)) * rad);
-    const latRad = (latDeg || 37.65) * rad;
+    const latRad = (latDeg || 37.57) * rad;
     const declRad = decl * rad;
     const cosH = -Math.tan(latRad) * Math.tan(declRad);
     const clamped = Math.max(-0.95, Math.min(0.95, cosH));
     const hourAngleDeg = Math.acos(clamped) / rad;
     const halfDayHours = hourAngleDeg / 15;
-    const solarNoon = 12.53;
+    // 한국 표준시(동경 135도) 대비 지역 경도 보정 반영 (서울 126.98도 -> 남중 약 12.53시, 부산 129.07도 -> 약 12.40시)
+    const lon = lonDeg || 126.98;
+    const solarNoon = 12 + (135 - lon) / 15;
     return {
       sunrise: solarNoon - halfDayHours,
       sunset: solarNoon + halfDayHours
@@ -782,11 +835,15 @@
 
   Attic.applyEnvironment = function () {
     const now = new Date();
-    const lat = (CFG.AMBIENCE && CFG.AMBIENCE.LATITUDE) || 37.65;
-    const sun = computeSunriseSunset(now, lat);
+    const region = getSelectedRegion();
+    const sun = computeSunriseSunset(now, region.lat, region.lon);
+    const termObj = getCurrentSolarTermObj(now);
+
+    Attic.env.regionName = region.name;
     Attic.env.sunriseHour = sun.sunrise;
     Attic.env.sunsetHour = sun.sunset;
-    Attic.env.solarTerm = getCurrentSolarTerm(now);
+    Attic.env.solarTerm = termObj.name;
+    Attic.env.solarDesc = termObj.desc;
 
     if (Attic.env.autoMode) {
       Attic.env.stageIndex = detectStageFromRealClock(now, sun.sunrise, sun.sunset);
@@ -805,7 +862,7 @@
     if (ambient) ambient.style.background = st.amb;
     if (sunbeams) sunbeams.style.opacity = String((st.sun / 0.62) * maxSun);
     if (lamps) lamps.style.opacity = String(st.lamps);
-   
+
     const skyBackdrop = document.getElementById('fx-sky-backdrop');
     const isCutout = CFG.IMAGES && CFG.IMAGES.WINDOW_TRANSPARENT_PNG;
     if (skyBackdrop) skyBackdrop.style.background = st.sky;
@@ -880,18 +937,40 @@
       const m = Math.round((dec - h) * 60);
       return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     };
+    const curRegion = getSelectedRegion();
+    const regionOpts = REGIONS_KR.map(
+      (r) => `<option value="${r.id}" ${r.id === curRegion.id ? 'selected' : ''}>📍 ${r.name}</option>`
+    ).join('');
+
     const stageBtns = STAGES_12.map(
       (s, idx) =>
         `<button class="tab-chip ${Attic.env.stageIndex === idx ? 'active' : ''}" aria-pressed="${Attic.env.stageIndex === idx}" data-stage="${idx}">${s.icon} ${idx + 1}. ${s.name}</button>`
     ).join('');
 
     Attic.openModal(
-      '🌤️ 다락방 시간(12단계) · 24절기 · 창밖 날씨 다이얼',
+      '🌤️ 다락방 시간 · 24절기 · 창밖 날씨 다이얼',
       `<div>
-        <p style="margin-bottom:12px; color:var(--ink-sub);">
-          오늘의 절기는 <strong>[${Attic.env.solarTerm}]</strong>이며, 서울·고양 위도 기준 실제 일출은
-          <strong>${fmtHour(Attic.env.sunriseHour)}</strong>, 일몰은 <strong>${fmtHour(Attic.env.sunsetHour)}</strong>입니다.
-        </p>
+        <!-- 24절기 감성 한 줄 엽서 & 내 지역 하늘 설정 -->
+        <div style="background:#f5ebd9; border:1px solid #d8c3a3; border-left:4px solid #8c5d38; border-radius:12px; padding:14px 16px; margin-bottom:16px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+            <span style="font-family:var(--serif); font-size:1.05rem; font-weight:700; color:#3a2416;">
+              🍂 오늘의 절기 · [${Attic.env.solarTerm}]
+            </span>
+            <label style="font-size:0.8rem; color:var(--ink-sub); display:flex; align-items:center; gap:6px;">
+              창밖 하늘 기준:
+              <select id="dial-region-select" class="select-field" style="width:auto; padding:4px 10px; font-size:0.82rem;">
+                ${regionOpts}
+              </select>
+            </label>
+          </div>
+          <p style="font-family:var(--serif); font-size:0.92rem; color:#4f3826; line-height:1.6; margin-bottom:8px;">
+            “${Attic.env.solarDesc || ''}”
+          </p>
+          <div style="font-size:0.8rem; color:var(--ink-sub);">
+            <strong>${curRegion.name}</strong> 기준 오늘 일출 <strong>${fmtHour(Attic.env.sunriseHour)}</strong> · 일몰 <strong>${fmtHour(Attic.env.sunsetHour)}</strong>
+          </div>
+        </div>
+
         <div style="margin-bottom:14px;">
           <strong>12단계 광원 & 그림자 미리보기</strong>
           <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;" id="dial-stage-list">${stageBtns}</div>
@@ -907,6 +986,13 @@
         <button id="btn-reset-realtime" class="btn-primary">🕒 실제 현재 시각으로 자동 동기화 복귀</button>
       </div>`
     );
+
+    document.getElementById('dial-region-select').addEventListener('change', (e) => {
+      localStorage.setItem(REGION_KEY, e.target.value);
+      Attic.applyEnvironment();
+      openTimeWeatherDialModal();
+      Attic.toast(`${getSelectedRegion().name} 하늘의 일출·일몰 시각으로 맞추었습니다.`);
+    });
 
     document.getElementById('dial-stage-list').addEventListener('click', (e) => {
       const b = e.target.closest('[data-stage]');
