@@ -1,0 +1,1420 @@
+/**
+ * [다락방 북클럽] Part B: 코어 엔진 & 감성 환경 시스템 + 웹 접근성 강화판 (app-core.js)
+ * - 하이브리드 보안 통신 (로컬 file:// JSONP 자동 우회 + 대용량 POST 자동 분기)
+ * - 황동 당김 고리 물리 UX (마우스 드래그 + 키보드 2.2초 묵직한 홀드 & 장력 사운드 + isTrusted 봇 차단)
+ * - 시각장애인/키보드 접근성 (핫스팟 Tab 탐색, 모달 Focus Trap & ESC 복귀, 실시간 음성 상태 안내)
+ * - 서울 위도 실제 일출/일몰 기반 12단계 조명·그림자 반전 & 24절기·날씨 캔버스
+ * - 빈티지 4채널 라디오 & 3종 다락방 ASMR 신디사이저 + 4단계 화로 + Zoom/Meet 버튼
+ */
+(function () {
+  'use strict';
+
+  const CFG = window.ATTIC_CONFIG || {};
+  const SESSION_KEY = 'ATTIC_BOOKCLUB_SESSION_V1';
+  const FP_KEY = 'ATTIC_CLIENT_FP_V1';
+
+  const Attic = (window.Attic = {
+    session: null,
+    data: null,
+    editMode: false,
+    peeledTangerines: 0,
+    lastFocusedEl: null,
+    env: {
+      autoMode: true,
+      stageIndex: 0,
+      weather: 'CLEAR',
+      solarTerm: '',
+      sunriseHour: 6.5,
+      sunsetHour: 18.0
+    },
+    cat: {
+      poseIndex: 0,
+      timer: null,
+      poses: [
+        '🐈 창가에서 식빵 굽는 중...',
+        '🐱 동그랗게 냥모나이트 숙면 중... zZZ',
+        '🐾 등 돌리고 창밖 구경 중...',
+        '🧼 앞발 촵촵 그루밍 세수 중...',
+        '✨ 쭉~ 기지개 켜며 하품 중!',
+        '👀 호기심 가득한 눈으로 쳐다보는 중!'
+      ]
+    },
+    audio: {
+      ctx: null,
+      radioPlaying: false,
+      channelIdx: 0,
+      volume: (CFG.AMBIENCE && CFG.AMBIENCE.DEFAULT_RADIO_VOLUME) || 0.45,
+      extAudio: null,
+      synthTimer: null,
+      masterGain: null,
+      asmr: {
+        rain: { on: false, vol: 0.35, node: null, gain: null },
+        fire: { on: false, vol: 0.4, node: null, gain: null, timer: null },
+        purr: { on: false, vol: 0.35, node: null, gain: null }
+      }
+    }
+  });
+
+  /* ================= 1. 클라이언트 식별자 & 접근성 모달/토스트 유틸 ================= */
+  function getFingerprint() {
+    let fp = localStorage.getItem(FP_KEY);
+    if (!fp) {
+      fp = 'FP_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+      localStorage.setItem(FP_KEY, fp);
+    }
+    return fp;
+  }
+
+  let toastTimer = null;
+  Attic.toast = function (msg, durationMs) {
+    const el = document.getElementById('toast-box');
+    if (!el) return;
+    el.textContent = '';
+    requestAnimationFrame(() => {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    });
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), durationMs || 3200);
+  };
+
+  Attic.openModal = function (title, htmlContent) {
+    const backdrop = document.getElementById('modal-backdrop');
+    const titleEl = document.getElementById('modal-title');
+    const bodyEl = document.getElementById('modal-body');
+    if (!backdrop || !titleEl || !bodyEl) return;
+
+    // 모달이 닫혔을 때 원래 위치로 돌아가기 위해 현재 포커스 저장
+    if (backdrop.classList.contains('hidden')) {
+      Attic.lastFocusedEl = document.activeElement;
+    }
+
+    titleEl.innerHTML = title;
+    bodyEl.innerHTML = htmlContent;
+    backdrop.classList.remove('hidden');
+
+    requestAnimationFrame(() => {
+      titleEl.focus();
+    });
+  };
+
+  Attic.closeModal = function () {
+    const backdrop = document.getElementById('modal-backdrop');
+    if (!backdrop || backdrop.classList.contains('hidden')) return;
+    backdrop.classList.add('hidden');
+
+    if (Attic.lastFocusedEl && typeof Attic.lastFocusedEl.focus === 'function') {
+      try { Attic.lastFocusedEl.focus(); } catch (_) {}
+      Attic.lastFocusedEl = null;
+    }
+  };
+
+  // 모달 내부 키보드 초점 가두기(Focus Trap) & ESC 닫기
+  function initModalAccessibility() {
+    document.addEventListener('keydown', (e) => {
+      const backdrop = document.getElementById('modal-backdrop');
+      if (!backdrop || backdrop.classList.contains('hidden')) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        Attic.closeModal();
+        return;
+      }
+
+      if (e.key === 'Tab') {
+        const card = backdrop.querySelector('.modal-card');
+        if (!card) return;
+        const focusables = Array.from(
+          card.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.offsetParent !== null);
+
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (e.shiftKey) {
+          if (document.activeElement === first || document.activeElement === document.getElementById('modal-title')) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else {
+          if (document.activeElement === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      }
+    });
+  }
+
+  /* ================= 2. 하이브리드 백엔드 통신 엔진 ================= */
+  function requestJsonp(apiUrl, payloadStr) {
+    return new Promise((resolve, reject) => {
+      const cbName = '__attic_cb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+      const script = document.createElement('script');
+      let finished = false;
+
+      const cleanup = () => {
+        if (script.parentNode) script.parentNode.removeChild(script);
+        try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+      };
+
+      const timer = setTimeout(() => {
+        if (finished) return;
+        finished = true;
+        cleanup();
+        reject(new Error('다락방 서버 응답 시간이 초과되었습니다.'));
+      }, 22000);
+
+      window[cbName] = function (res) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve(res);
+      };
+
+      script.onerror = function () {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        cleanup();
+        reject(new Error('서버 연결에 실패했습니다. settings.js의 API_URL과 배포 권한을 확인해 주세요.'));
+      };
+
+      const sep = apiUrl.indexOf('?') === -1 ? '?' : '&';
+      script.src =
+        apiUrl +
+        sep +
+        'callback=' +
+        encodeURIComponent(cbName) +
+        '&payload=' +
+        encodeURIComponent(payloadStr);
+      document.head.appendChild(script);
+    });
+  }
+
+  Attic.api = async function (action, params) {
+    const apiUrl = String(CFG.API_URL || '').trim();
+    if (!apiUrl || apiUrl.indexOf('http') !== 0) {
+      throw new Error('settings.js 파일에 웹 앱 URL(API_URL)을 먼저 입력해 주세요.');
+    }
+
+    const bodyObj = Object.assign({}, params || {}, {
+      action: action,
+      clientKey: CFG.CLUB_CLIENT_KEY || 'ATTIC_CLUB_2026_V1',
+      fingerprint: getFingerprint(),
+      token: Attic.session ? Attic.session.token : undefined
+    });
+
+    const payloadStr = JSON.stringify(bodyObj);
+    const isLocalFile = window.location.protocol === 'file:';
+    const isSmallPayload = payloadStr.length < 1600;
+
+    let result;
+    if (isLocalFile && isSmallPayload) {
+      result = await requestJsonp(apiUrl, payloadStr);
+    } else {
+      try {
+        const res = await fetch(apiUrl, {
+          method: 'POST',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: payloadStr
+        });
+        result = await res.json();
+      } catch (fetchErr) {
+        if (isSmallPayload) {
+          result = await requestJsonp(apiUrl, payloadStr);
+        } else {
+          throw new Error(
+            isLocalFile
+              ? '로컬 파일(file://)에서는 대용량 사진 전송이 브라우저 보안으로 제한됩니다. 무료 웹 호스팅(https://) 배포 후에는 정상 업로드됩니다.'
+              : '서버 전송 중 오류가 발생했습니다: ' + fetchErr.message
+          );
+        }
+      }
+    }
+
+    if (result && result.authExpired) {
+      Attic.logout('입장권 유효기간이 만료되었거나 변경되었습니다. 다시 사다리를 내려주세요.');
+    }
+    return result;
+  };
+
+  /* ================= 3. 아날로그 효과음 & 라디오/ASMR 신디사이저 ================= */
+  function ensureAudioCtx() {
+    if (!Attic.audio.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        Attic.audio.ctx = new AC();
+        Attic.audio.masterGain = Attic.audio.ctx.createGain();
+        Attic.audio.masterGain.gain.value = Attic.audio.volume;
+        Attic.audio.masterGain.connect(Attic.audio.ctx.destination);
+      }
+    }
+    if (Attic.audio.ctx && Attic.audio.ctx.state === 'suspended') {
+      Attic.audio.ctx.resume();
+    }
+    return Attic.audio.ctx;
+  }
+
+  // 당기는 도중 들리는 나무 해치 장력 사운드 (시각·청각 몰입감 피드백)
+  function playRopeTensionCreak(stepPitch) {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(110 + stepPitch * 45, now);
+    osc.frequency.exponentialRampToValueAtTime(85 + stepPitch * 30, now + 0.14);
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+  }
+
+  // 황동 고리 철컥 소리 & 나무 사다리 삐걱거리는 하강 효과음
+  function playLatchAndLadderSound() {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const clickOsc = ctx.createOscillator();
+    const clickGain = ctx.createGain();
+    clickOsc.type = 'triangle';
+    clickOsc.frequency.setValueAtTime(520, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(140, now + 0.09);
+    clickGain.gain.setValueAtTime(0.28, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    clickOsc.connect(clickGain).connect(ctx.destination);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.11);
+
+    [0.14, 0.34, 0.56].forEach((offset, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(175 + idx * 38, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(115 + idx * 20, now + offset + 0.18);
+      g.gain.setValueAtTime(0.14, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + 0.22);
+    });
+  }
+
+  Attic.playCatMeow = function () {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(540, now);
+    osc.frequency.linearRampToValueAtTime(760, now + 0.12);
+    osc.frequency.exponentialRampToValueAtTime(410, now + 0.38);
+    g.gain.setValueAtTime(0.01, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    osc.connect(g).connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.42);
+  };
+
+  /* ================= 4. 황동 당김 고리 (마우스 드래그 + 키보드 2.2초 묵직한 홀드) ================= */
+  function initPullCordEntry() {
+    const entryScreen = document.getElementById('entry-screen');
+    const hatchTrigger = document.getElementById('hatch-trigger');
+    const secretBox = document.getElementById('secret-box');
+    const codeInput = document.getElementById('access-code-input');
+    const track = document.getElementById('pull-track');
+    const ring = document.getElementById('pull-ring');
+    const rope = document.getElementById('pull-rope');
+    const msgEl = document.getElementById('entry-msg');
+
+    if (!ring || !track || !codeInput) return;
+
+    const focusSecretInput = () => {
+      secretBox.classList.add('awake');
+      codeInput.focus();
+    };
+
+    if (hatchTrigger) {
+      hatchTrigger.addEventListener('click', focusSecretInput);
+      hatchTrigger.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          focusSecretInput();
+        }
+      });
+    }
+
+    // 입력창에서 엔터 시 단순 제출은 막고, 황동 고리로 자연스럽게 안내 및 포커스 이동 지원
+    codeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        msgEl.style.color = '#ffd485';
+        msgEl.textContent = '황동 고리로 이동했습니다. 마우스로 당기거나 스페이스바를 2초간 꾹 눌러 사다리를 내려주세요 ▼';
+        ring.focus();
+      }
+    });
+
+    const START_TOP = 10;
+    const MAX_PULL = 34;
+    const KEY_HOLD_MS = 2200; // 2.2초 묵직한 홀드
+
+    let dragging = false;
+    let startY = 0;
+    let dragStartTime = 0;
+    let currentDelta = 0;
+    let moveSteps = 0;
+    let isSubmitting = false;
+
+    // 키보드 롱프레스 상태
+    let keyHolding = false;
+    let keyHoldStart = 0;
+    let keyHoldRaf = null;
+    let creakStage = 0;
+
+    function setCordOffset(dy) {
+      const clamped = Math.max(0, Math.min(MAX_PULL, dy));
+      ring.style.top = (START_TOP + clamped) + 'px';
+      rope.style.height = (22 + clamped) + 'px';
+      const ratio = clamped / MAX_PULL;
+      const bgImg = document.getElementById('entry-bg-img');
+      if (bgImg && !entryScreen.classList.contains('climbing')) {
+        const baseScale = (CFG.IMAGES && CFG.IMAGES.BG_SCALE) || 1.045;
+        bgImg.style.transform = `scale(${baseScale + ratio * 0.06})`;
+        bgImg.style.filter = `brightness(${0.94 + ratio * 0.25})`;
+      }
+    }
+
+    function springBack() {
+      ring.style.transition = 'top 0.32s cubic-bezier(0.34, 1.56, 0.64, 1)';
+      rope.style.transition = 'height 0.32s cubic-bezier(0.34, 1.56, 0.64, 1)';
+      setCordOffset(0);
+      setTimeout(() => {
+        ring.style.transition = '';
+        rope.style.transition = '';
+      }, 340);
+    }
+
+    async function triggerLoginAttempt(humanVerified) {
+      if (isSubmitting) return;
+      const code = codeInput.value.trim();
+      if (!code) {
+        msgEl.style.color = '#ff9b85';
+        msgEl.textContent = '먼저 다락방 입장 암호를 적어주세요.';
+        codeInput.focus();
+        springBack();
+        return;
+      }
+      if (!humanVerified) {
+        msgEl.style.color = '#ff9b85';
+        msgEl.textContent = '고리를 천천히 끝까지 당겨 내려주세요.';
+        springBack();
+        return;
+      }
+
+      isSubmitting = true;
+      playLatchAndLadderSound();
+      msgEl.style.color = '#ffe2a8';
+      msgEl.textContent = '철컥! 다락방 해치를 여는 중...';
+
+      try {
+        const res = await Attic.api('LOGIN', { accessCode: code });
+        if (!res || !res.success) {
+          msgEl.style.color = '#ff9b85';
+          msgEl.textContent = (res && res.message) || '암호가 일치하지 않습니다.';
+          isSubmitting = false;
+          springBack();
+          return;
+        }
+
+        Attic.session = {
+          token: res.token,
+          uid: res.uid,
+          nickname: res.nickname,
+          role: res.role
+        };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(Attic.session));
+
+        msgEl.style.color = '#b9f5c8';
+        msgEl.textContent = res.message || '다락방으로 올라갑니다...';
+        entryScreen.classList.add('climbing');
+
+        const dataPromise = Attic.refreshAtticData();
+        await new Promise((r) => setTimeout(r, 1250));
+        await dataPromise;
+
+        showMainAtticScreen();
+        codeInput.value = '';
+      } catch (err) {
+        msgEl.style.color = '#ff9b85';
+        msgEl.textContent = err.message;
+      } finally {
+        isSubmitting = false;
+        springBack();
+      }
+    }
+
+    // 1) 마우스 / 터치 포인터 드래그
+    ring.addEventListener('pointerdown', (e) => {
+      if (isSubmitting || e.isTrusted === false) return;
+      dragging = true;
+      startY = e.clientY;
+      dragStartTime = Date.now();
+      currentDelta = 0;
+      moveSteps = 0;
+      creakStage = 0;
+      ring.setPointerCapture(e.pointerId);
+    });
+
+    ring.addEventListener('pointermove', (e) => {
+      if (!dragging || e.isTrusted === false) return;
+      currentDelta = e.clientY - startY;
+      if (currentDelta > 2) moveSteps++;
+      setCordOffset(currentDelta);
+
+      const ratio = currentDelta / MAX_PULL;
+      if (ratio >= 0.35 && creakStage < 1) { creakStage = 1; playRopeTensionCreak(1); }
+      if (ratio >= 0.72 && creakStage < 2) { creakStage = 2; playRopeTensionCreak(2); }
+    });
+
+    const endDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      const elapsed = Date.now() - dragStartTime;
+      const trusted = !e || e.isTrusted !== false;
+      if (currentDelta >= MAX_PULL - 3) {
+        const isHuman = trusted && elapsed >= 85 && moveSteps >= 3;
+        triggerLoginAttempt(isHuman);
+      } else {
+        springBack();
+      }
+    };
+
+    ring.addEventListener('pointerup', endDrag);
+    ring.addEventListener('pointercancel', endDrag);
+
+    // 2) 키보드 / 스크린 리더 사용자용 2.2초 묵직한 홀드 조작
+    function cancelKeyHold(earlyReleaseMsg) {
+      if (!keyHolding) return;
+      keyHolding = false;
+      if (keyHoldRaf) {
+        cancelAnimationFrame(keyHoldRaf);
+        keyHoldRaf = null;
+      }
+      springBack();
+      if (earlyReleaseMsg) {
+        msgEl.style.color = '#ffd485';
+        msgEl.textContent = earlyReleaseMsg;
+      }
+    }
+
+    ring.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      // 자동화 스크립트(untrusted) 및 OS 키 반복 이벤트 무시
+      if (e.isTrusted === false || e.repeat || keyHolding || isSubmitting) return;
+
+      if (!codeInput.value.trim()) {
+        msgEl.style.color = '#ff9b85';
+        msgEl.textContent = '먼저 다락방 입장 암호를 적어주세요.';
+        codeInput.focus();
+        return;
+      }
+
+      keyHolding = true;
+      keyHoldStart = performance.now();
+      creakStage = 0;
+      msgEl.style.color = '#ffe2a8';
+      msgEl.textContent = '사다리 줄을 묵직하게 당기는 중입니다... 걸쇠가 열릴 때까지 계속 누르고 계세요.';
+
+      const stepFrame = (nowTs) => {
+        if (!keyHolding) return;
+        const elapsed = nowTs - keyHoldStart;
+        const progress = Math.min(1, elapsed / KEY_HOLD_MS);
+        // 묵직한 물리 저항감이 느껴지는 이징 곡선
+        const eased = 1 - Math.pow(1 - progress, 1.45);
+        setCordOffset(eased * MAX_PULL);
+
+        if (progress >= 0.35 && creakStage < 1) {
+          creakStage = 1;
+          playRopeTensionCreak(1);
+        }
+        if (progress >= 0.72 && creakStage < 2) {
+          creakStage = 2;
+          playRopeTensionCreak(2);
+        }
+
+        if (progress >= 1) {
+          keyHolding = false;
+          keyHoldRaf = null;
+          triggerLoginAttempt(true);
+        } else {
+          keyHoldRaf = requestAnimationFrame(stepFrame);
+        }
+      };
+
+      keyHoldRaf = requestAnimationFrame(stepFrame);
+    });
+
+    ring.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') {
+        if (keyHolding) {
+          cancelKeyHold('해치가 다 열리기 전에 손을 놓았습니다. 약 2초간 끝까지 꾹 눌러주세요.');
+        }
+      }
+    });
+
+    ring.addEventListener('blur', () => {
+      if (keyHolding) cancelKeyHold('');
+    });
+  }
+
+  /* ================= 5. 다락방 데이터 로드 & 상단 HUD / 화상모임 버튼 / 화로 ================= */
+  Attic.refreshAtticData = async function () {
+    const res = await Attic.api('GET_ATTIC_DATA', {});
+    if (!res || !res.success) {
+      throw new Error((res && res.message) || '다락방 데이터를 불러오지 못했습니다.');
+    }
+    Attic.data = res;
+    renderHudAndRoomState();
+    return res;
+  };
+
+  function showMainAtticScreen() {
+    const entry = document.getElementById('entry-screen');
+    const attic = document.getElementById('attic-screen');
+    attic.classList.remove('hidden');
+    entry.style.opacity = '0';
+    setTimeout(() => {
+      entry.classList.add('hidden');
+      entry.classList.remove('climbing');
+      entry.style.opacity = '1';
+
+      const scroller = document.getElementById('panorama-scroll');
+      if (scroller && scroller.scrollWidth > scroller.clientWidth) {
+        scroller.scrollLeft = (scroller.scrollWidth - scroller.clientWidth) * 0.45;
+      }
+      // 다락방 입장 완료 후 첫 번째 핫스팟(또는 상단 클럽 배지)으로 접근성 안내
+      const firstSpot = document.querySelector('#hotspots-layer .hotspot');
+      if (firstSpot) firstSpot.focus({ preventScroll: true });
+    }, 650);
+  }
+
+  Attic.logout = function (customMsg) {
+    localStorage.removeItem(SESSION_KEY);
+    Attic.session = null;
+    Attic.data = null;
+    stopAllAudio();
+    document.getElementById('attic-screen').classList.add('hidden');
+    const entry = document.getElementById('entry-screen');
+    entry.classList.remove('hidden', 'climbing');
+    entry.style.opacity = '1';
+    const msgEl = document.getElementById('entry-msg');
+    if (msgEl) {
+      msgEl.style.color = '#ffd485';
+      msgEl.textContent = customMsg || '사다리를 내려와 다락방 문을 닫았습니다.';
+    }
+    const codeInput = document.getElementById('access-code-input');
+    if (codeInput) codeInput.focus();
+  };
+
+  function renderHudAndRoomState() {
+    const d = Attic.data;
+    if (!d) return;
+
+    const cfg = d.config || {};
+    const me = d.me || {};
+    const myMember = (d.members || []).find((m) => m.uid === me.uid);
+    const goalPts = Number(cfg.goalRewardPoints || 1000);
+    const myPts = myMember ? Number(myMember.seasonPoints || 0) : 0;
+
+    document.getElementById('hud-club-name').textContent = cfg.clubName || CFG.CLUB_TITLE || '다락방 북클럽';
+    document.getElementById('hud-season-badge').textContent = cfg.currentSeason || '1기';
+    document.getElementById('hud-nickname').textContent =
+      (me.role === 'ADMIN' ? '👑 ' : me.role === 'DORMANT' ? '🕰️ ' : '📖 ') + (me.nickname || '독서가');
+    document.getElementById('hud-points').textContent =
+      me.role === 'ADMIN' ? `모임합산 ${d.clubTotalSeasonPoints || 0}P` : `${myPts} / ${goalPts}P`;
+
+    const pct = me.role === 'ADMIN' ? 100 : Math.min(100, Math.round((myPts / goalPts) * 100));
+    document.getElementById('hud-point-fill').style.width = pct + '%';
+
+    const isAdmin = me.role === 'ADMIN';
+    document.getElementById('btn-edit-hotspots').classList.toggle('hidden', !isAdmin);
+    document.getElementById('btn-admin-drawer').classList.toggle('hidden', !isAdmin);
+
+    updateLiveMeetingButton(d);
+    updateStoveStage(d);
+  }
+
+  function updateLiveMeetingButton(d) {
+    const btn = document.getElementById('btn-live-meeting');
+    if (!btn) return;
+    const cfg = d.config || {};
+    const meetUrl = String(cfg.meetingUrl || cfg.MEETING_URL || '').trim();
+    const meetMode = String(cfg.meetingMode || cfg.MEETING_MODE || 'AUTO').trim().toUpperCase();
+
+    const now = new Date();
+    const todayStr =
+      now.getFullYear() +
+      '-' +
+      String(now.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(now.getDate()).padStart(2, '0');
+
+    const isBooktalkToday =
+      (d.books || []).some((b) => b.booktalkDate === todayStr) ||
+      (d.schedules || []).some((s) => s.eventDate === todayStr && String(s.title).indexOf('북토크') !== -1);
+
+    let show = false;
+    if (meetUrl) {
+      if (meetMode === 'ON' || meetMode === 'ALWAYS') show = true;
+      else if (meetMode === 'OFF') show = false;
+      else show = isBooktalkToday;
+    }
+
+    btn.classList.toggle('hidden', !show);
+    btn.onclick = () => {
+      window.open(meetUrl, '_blank', 'noopener,noreferrer');
+    };
+  }
+
+  function updateStoveStage(d) {
+    const total = Number(d.clubTotalSeasonPoints || 0);
+    const th = (d.config && d.config.stoveThresholds) || [0, 500, 1200, 2500];
+    let stage = 1;
+    if (total >= th[3]) stage = 4;
+    else if (total >= th[2]) stage = 3;
+    else if (total >= th[1]) stage = 2;
+
+    Attic.stoveStage = stage;
+    const glow = document.getElementById('stove-ember-glow');
+    const steam = document.getElementById('kettle-steam');
+    if (glow) {
+      const opacities = [0.28, 0.65, 0.88, 1.0];
+      glow.style.opacity = String(opacities[stage - 1]);
+    }
+    if (steam) {
+      steam.classList.toggle('boiling', stage >= 3);
+    }
+  }
+
+  /* ================= 6. 실제 일출/일몰 천문 공식 & 12단계 조명·24절기·날씨 ================= */
+  const SOLAR_TERMS_24 = [
+    [1, 5, '소한'], [1, 20, '대한'], [2, 4, '입춘'], [2, 19, '우수'],
+    [3, 5, '경칩'], [3, 20, '춘분'], [4, 5, '청명'], [4, 20, '곡우'],
+    [5, 5, '입하'], [5, 21, '소만'], [6, 6, '망종'], [6, 21, '하지'],
+    [7, 7, '소서'], [7, 23, '대서'], [8, 7, '입추'], [8, 23, '처서'],
+    [9, 8, '백로'], [9, 23, '추분'], [10, 8, '한로'], [10, 23, '상강'],
+    [11, 7, '입동'], [11, 22, '소설'], [12, 7, '대설'], [12, 22, '동지']
+  ];
+
+  function getCurrentSolarTerm(date) {
+    const m = date.getMonth() + 1;
+    const d = date.getDate();
+    const md = m * 100 + d;
+    let current = '동지';
+    for (let i = 0; i < SOLAR_TERMS_24.length; i++) {
+      const [sm, sd, name] = SOLAR_TERMS_24[i];
+      if (md >= sm * 100 + sd) current = name;
+    }
+    return current;
+  }
+
+  function computeSunriseSunset(date, latDeg) {
+    const start = new Date(date.getFullYear(), 0, 0);
+    const dayOfYear = Math.floor((date - start) / 86400000);
+    const rad = Math.PI / 180;
+    const decl = 23.44 * Math.sin(((360 / 365) * (dayOfYear - 81)) * rad);
+    const latRad = (latDeg || 37.65) * rad;
+    const declRad = decl * rad;
+    const cosH = -Math.tan(latRad) * Math.tan(declRad);
+    const clamped = Math.max(-0.95, Math.min(0.95, cosH));
+    const hourAngleDeg = Math.acos(clamped) / rad;
+    const halfDayHours = hourAngleDeg / 15;
+    const solarNoon = 12.53;
+    return {
+      sunrise: solarNoon - halfDayHours,
+      sunset: solarNoon + halfDayHours
+    };
+  }
+
+  const STAGES_12 = [
+    { name: '깊은 밤',   icon: '🌌', sky: '#111936', amb: 'rgba(14, 18, 38, 0.42)', sun: 0.0,  lamps: 1.00 },
+    { name: '새벽 여명', icon: '🌘', sky: '#252958', amb: 'rgba(28, 26, 58, 0.32)', sun: 0.0,  lamps: 0.80 },
+    { name: '일출',     icon: '🌅', sky: '#e88b6b', amb: 'rgba(120, 62, 45, 0.16)', sun: 0.25, lamps: 0.35 },
+    { name: '이른 아침', icon: '🌤️', sky: '#9ec5e8', amb: 'rgba(60, 85, 110, 0.08)', sun: 0.38, lamps: 0.0  },
+    { name: '아침',     icon: '☀️', sky: '#b8dff5', amb: 'rgba(255,245,220, 0.03)', sun: 0.48, lamps: 0.0  },
+    { name: '오전',     icon: '☀️', sky: '#cceaff', amb: 'rgba(255,250,235, 0.01)', sun: 0.55, lamps: 0.0  },
+    { name: '정오',     icon: '🌞', sky: '#dff2ff', amb: 'rgba(255,255,245, 0.00)', sun: 0.62, lamps: 0.0  },
+    { name: '오후',     icon: '🌤️', sky: '#ffeec9', amb: 'rgba(160,115, 60, 0.06)', sun: 0.52, lamps: 0.0  },
+    { name: '늦은 오후', icon: '🌇', sky: '#ffd194', amb: 'rgba(155, 95, 45, 0.13)', sun: 0.44, lamps: 0.20 },
+    { name: '골든 아워', icon: '🌇', sky: '#f59856', amb: 'rgba(165, 78, 30, 0.20)', sun: 0.36, lamps: 0.50 },
+    { name: '붉은 노을', icon: '🌆', sky: '#c94f5d', amb: 'rgba(95,  35, 48, 0.28)', sun: 0.16, lamps: 0.78 },
+    { name: '황혼과 밤', icon: '🌙', sky: '#1b224a', amb: 'rgba(18,  22, 46, 0.36)', sun: 0.0,  lamps: 0.95 }
+  ];
+
+  function detectStageFromRealClock(now, sr, ss) {
+    const h = now.getHours() + now.getMinutes() / 60;
+    const daySpan = ss - sr;
+    if (h < sr - 1.0) return 0;
+    if (h < sr - 0.25) return 1;
+    if (h < sr + 0.55) return 2;
+    if (h < sr + daySpan * 0.18) return 3;
+    if (h < sr + daySpan * 0.34) return 4;
+    if (h < sr + daySpan * 0.46) return 5;
+    if (h < sr + daySpan * 0.60) return 6;
+    if (h < sr + daySpan * 0.76) return 7;
+    if (h < ss - 1.1) return 8;
+    if (h < ss - 0.25) return 9;
+    if (h < ss + 0.55) return 10;
+    if (h < ss + 2.2) return 11;
+    return 0;
+  }
+
+  Attic.applyEnvironment = function () {
+    const now = new Date();
+    const lat = (CFG.AMBIENCE && CFG.AMBIENCE.LATITUDE) || 37.65;
+    const sun = computeSunriseSunset(now, lat);
+    Attic.env.sunriseHour = sun.sunrise;
+    Attic.env.sunsetHour = sun.sunset;
+    Attic.env.solarTerm = getCurrentSolarTerm(now);
+
+    if (Attic.env.autoMode) {
+      Attic.env.stageIndex = detectStageFromRealClock(now, sun.sunrise, sun.sunset);
+    }
+
+    const st = STAGES_12[Attic.env.stageIndex] || STAGES_12[0];
+    const maxSun = (CFG.AMBIENCE && CFG.AMBIENCE.DAY_SUNBEAM_OPACITY) || 0.48;
+
+    const winSky = document.getElementById('fx-window-sky');
+    const sunbeams = document.getElementById('fx-sunbeams');
+    const ambient = document.getElementById('fx-ambient');
+    const lamps = document.getElementById('fx-night-lamps');
+    const hudText = document.getElementById('hud-solar-text');
+
+    if (winSky) winSky.style.background = st.sky;
+    if (ambient) ambient.style.background = st.amb;
+    if (sunbeams) sunbeams.style.opacity = String((st.sun / 0.62) * maxSun);
+    if (lamps) lamps.style.opacity = String(st.lamps);
+   
+    const skyBackdrop = document.getElementById('fx-sky-backdrop');
+    const isCutout = CFG.IMAGES && CFG.IMAGES.WINDOW_TRANSPARENT_PNG;
+    if (skyBackdrop) skyBackdrop.style.background = st.sky;
+    if (winSky) {
+      winSky.style.background = st.sky;
+      winSky.style.opacity = isCutout ? '0' : (st.lamps > 0.4 ? '0.45' : '0.18');
+    }
+
+    const entryImg = document.getElementById('entry-bg-img');
+    if (entryImg && !document.getElementById('entry-screen').classList.contains('climbing')) {
+      entryImg.style.filter = st.lamps > 0.5 ? 'brightness(0.92) sepia(0.12)' : 'brightness(1.04)';
+    }
+
+    const weatherIcon = Attic.env.weather === 'RAIN' ? ' · 🌧️비' : Attic.env.weather === 'SNOW' ? ' · ❄️눈' : '';
+    if (hudText) {
+      hudText.textContent = `${st.icon} ${st.name} · ${Attic.env.solarTerm}${weatherIcon}`;
+    }
+  };
+
+  function initWeatherCanvas() {
+    const cvs = document.getElementById('fx-weather-canvas');
+    if (!cvs) return;
+    const ctx = cvs.getContext('2d');
+    const drops = Array.from({ length: 55 }, () => ({
+      x: Math.random(),
+      y: Math.random(),
+      s: 0.4 + Math.random() * 0.8
+    }));
+
+    cvs.width = 640;
+    cvs.height = 360;
+
+    function draw() {
+      ctx.clearRect(0, 0, cvs.width, cvs.height);
+      const w = Attic.env.weather;
+      if (w === 'RAIN' || w === 'SNOW') {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cvs.width * 0.458, cvs.height * 0.175, cvs.width * 0.195, cvs.height * 0.34);
+        ctx.clip();
+
+        drops.forEach((p) => {
+          const px = cvs.width * (0.458 + p.x * 0.195);
+          const py = cvs.height * (0.175 + p.y * 0.34);
+          if (w === 'RAIN') {
+            ctx.strokeStyle = 'rgba(210, 232, 255, 0.55)';
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(px - 2, py + 9 * p.s);
+            ctx.stroke();
+            p.y += 0.028 * p.s;
+          } else {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            ctx.arc(px + Math.sin(p.y * 12) * 3, py, 1.8 * p.s, 0, Math.PI * 2);
+            ctx.fill();
+            p.y += 0.007 * p.s;
+          }
+          if (p.y > 1) { p.y = 0; p.x = Math.random(); }
+        });
+        ctx.restore();
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  function openTimeWeatherDialModal() {
+    const fmtHour = (dec) => {
+      const h = Math.floor(dec);
+      const m = Math.round((dec - h) * 60);
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    };
+    const stageBtns = STAGES_12.map(
+      (s, idx) =>
+        `<button class="tab-chip ${Attic.env.stageIndex === idx ? 'active' : ''}" aria-pressed="${Attic.env.stageIndex === idx}" data-stage="${idx}">${s.icon} ${idx + 1}. ${s.name}</button>`
+    ).join('');
+
+    Attic.openModal(
+      '🌤️ 다락방 시간(12단계) · 24절기 · 창밖 날씨 다이얼',
+      `<div>
+        <p style="margin-bottom:12px; color:var(--ink-sub);">
+          오늘의 절기는 <strong>[${Attic.env.solarTerm}]</strong>이며, 서울·고양 위도 기준 실제 일출은
+          <strong>${fmtHour(Attic.env.sunriseHour)}</strong>, 일몰은 <strong>${fmtHour(Attic.env.sunsetHour)}</strong>입니다.
+        </p>
+        <div style="margin-bottom:14px;">
+          <strong>12단계 광원 & 그림자 미리보기</strong>
+          <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;" id="dial-stage-list">${stageBtns}</div>
+        </div>
+        <div style="margin-bottom:16px;">
+          <strong>창밖 날씨 연출</strong>
+          <div style="display:flex; gap:8px; margin-top:8px;" id="dial-weather-list">
+            <button class="tab-chip ${Attic.env.weather === 'CLEAR' ? 'active' : ''}" data-w="CLEAR">☀️ 맑음</button>
+            <button class="tab-chip ${Attic.env.weather === 'RAIN' ? 'active' : ''}" data-w="RAIN">🌧️ 창가 여우비</button>
+            <button class="tab-chip ${Attic.env.weather === 'SNOW' ? 'active' : ''}" data-w="SNOW">❄️ 함박눈</button>
+          </div>
+        </div>
+        <button id="btn-reset-realtime" class="btn-primary">🕒 실제 현재 시각으로 자동 동기화 복귀</button>
+      </div>`
+    );
+
+    document.getElementById('dial-stage-list').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-stage]');
+      if (!b) return;
+      Attic.env.autoMode = false;
+      Attic.env.stageIndex = Number(b.dataset.stage);
+      Attic.applyEnvironment();
+      openTimeWeatherDialModal();
+    });
+
+    document.getElementById('dial-weather-list').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-w]');
+      if (!b) return;
+      Attic.env.weather = b.dataset.w;
+      Attic.applyEnvironment();
+      openTimeWeatherDialModal();
+    });
+
+    document.getElementById('btn-reset-realtime').addEventListener('click', () => {
+      Attic.env.autoMode = true;
+      Attic.env.weather = 'CLEAR';
+      Attic.applyEnvironment();
+      Attic.toast('실제 태양 시각과 동기화되었습니다.');
+      Attic.closeModal();
+    });
+  }
+
+  /* ================= 7. 빈티지 진공관 라디오 4채널 & ASMR 믹서 ================= */
+  const SYNTH_CHORDS = [
+    [[261.6, 329.6, 392.0, 493.9], [220.0, 261.6, 329.6, 392.0], [174.6, 220.0, 261.6, 349.2], [196.0, 246.9, 293.7, 392.0]],
+    [[293.7, 369.9, 440.0], [246.9, 293.7, 369.9], [196.0, 246.9, 329.6], [220.0, 277.2, 329.6]],
+    [[261.6, 311.1, 392.0], [207.6, 261.6, 311.1], [233.1, 293.7, 349.2], [196.0, 246.9, 293.7]],
+    [[220.0, 261.6, 329.6, 415.3], [196.0, 246.9, 311.1, 392.0], [174.6, 220.0, 261.6, 329.6], [164.8, 207.6, 246.9, 329.6]]
+  ];
+
+  function startRadioChannel(chIdx) {
+    stopRadioOnly();
+    Attic.audio.channelIdx = chIdx;
+    Attic.audio.radioPlaying = true;
+
+    const channels = (Attic.data && Attic.data.config && Attic.data.config.bgmChannels) || [];
+    const ch = channels[chIdx] || {};
+    const customUrl = String(ch.url || '').trim();
+
+    if (customUrl) {
+      const audio = new Audio(customUrl);
+      audio.loop = true;
+      audio.volume = Attic.audio.volume;
+      audio.play().catch(() => Attic.toast('음원 스트리밍 주소를 확인해 주세요.'));
+      Attic.audio.extAudio = audio;
+      return;
+    }
+
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    let step = 0;
+    const prog = SYNTH_CHORDS[chIdx % SYNTH_CHORDS.length];
+
+    const playChord = () => {
+      if (!Attic.audio.radioPlaying) return;
+      const now = ctx.currentTime;
+      const notes = prog[step % prog.length];
+      step++;
+      notes.forEach((freq) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.001, now);
+        g.gain.linearRampToValueAtTime(0.055, now + 0.45);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 3.1);
+        osc.connect(g).connect(Attic.audio.masterGain);
+        osc.start(now);
+        osc.stop(now + 3.2);
+      });
+    };
+    playChord();
+    Attic.audio.synthTimer = setInterval(playChord, 3200);
+    updateRadioVisualFx();
+  }
+
+  function stopRadioOnly() {
+    Attic.audio.radioPlaying = false;
+    if (Attic.audio.synthTimer) {
+      clearInterval(Attic.audio.synthTimer);
+      Attic.audio.synthTimer = null;
+    }
+    if (Attic.audio.extAudio) {
+      Attic.audio.extAudio.pause();
+      Attic.audio.extAudio = null;
+    }
+    updateRadioVisualFx();
+  }
+
+  function toggleAsmr(kind, turnOn) {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    const item = Attic.audio.asmr[kind];
+    if (!item) return;
+
+    if (!turnOn) {
+      item.on = false;
+      if (item.node) { try { item.node.stop(); } catch (_) {} item.node.disconnect(); item.node = null; }
+      if (item.timer) { clearInterval(item.timer); item.timer = null; }
+      return;
+    }
+
+    if (item.on) return;
+    item.on = true;
+    const gain = ctx.createGain();
+    gain.gain.value = item.vol;
+    gain.connect(ctx.destination);
+    item.gain = gain;
+
+    if (kind === 'rain') {
+      const bufSize = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const out = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < bufSize; i++) {
+        const w = Math.random() * 2 - 1;
+        out[i] = (last + 0.05 * w) / 1.05;
+        last = out[i];
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 950;
+      src.connect(filter).connect(gain);
+      src.start();
+      item.node = src;
+    } else if (kind === 'fire') {
+      item.timer = setInterval(() => {
+        if (!item.on) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(90 + Math.random() * 220, now);
+        g.gain.setValueAtTime(item.vol * 0.14, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.connect(g).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.05);
+      }, 190);
+    } else if (kind === 'purr') {
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 34;
+      lfo.frequency.value = 2.2;
+      lfoGain.gain.value = 0.18;
+      lfo.connect(lfoGain).connect(gain.gain);
+      osc.connect(gain);
+      osc.start();
+      lfo.start();
+      item.node = osc;
+    }
+    updateRadioVisualFx();
+  }
+
+  function stopAllAudio() {
+    stopRadioOnly();
+    ['rain', 'fire', 'purr'].forEach((k) => toggleAsmr(k, false));
+  }
+
+  function updateRadioVisualFx() {
+    const fx = document.getElementById('radio-live-fx');
+    if (!fx) return;
+    const anyAsmr =
+      Attic.audio.asmr.rain.on || Attic.audio.asmr.fire.on || Attic.audio.asmr.purr.on;
+    fx.classList.toggle('playing', Boolean(Attic.audio.radioPlaying || anyAsmr));
+  }
+
+  Attic.openRadioModal = function () {
+    const channels = (Attic.data && Attic.data.config && Attic.data.config.bgmChannels) || [
+      { title: 'Ch 1. 다락방 Lo-Fi 독서 음악' },
+      { title: 'Ch 2. 창가 빗소리와 어쿠스틱' },
+      { title: 'Ch 3. 타닥타닥 화로 장작과 피아노' },
+      { title: 'Ch 4. 심야 빈티지 재즈 라디오' }
+    ];
+
+    const chHtml = channels.map((c, idx) => {
+      const active = Attic.audio.radioPlaying && Attic.audio.channelIdx === idx;
+      return `<button class="tab-chip ${active ? 'active' : ''}" aria-pressed="${active}" data-ch="${idx}">
+        ${active ? '🔊 ' : '📻 '} ${c.title || '채널 ' + (idx + 1)}
+      </button>`;
+    }).join('');
+
+    Attic.openModal(
+      '📻 다락방 진공관 라디오 & 환경음(ASMR) 믹서',
+      `<div>
+        <div style="background:#261810; color:#ffe6bc; padding:16px; border-radius:14px; margin-bottom:16px; border:2px solid #8c5d38;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong>주파수 채널 선택</strong>
+            <button id="btn-radio-stop" class="btn-outline" style="padding:4px 10px;">전원 끄기</button>
+          </div>
+          <div id="radio-ch-group" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px;">${chHtml}</div>
+          <label style="font-size:0.84rem;">라디오 음량:
+            <input id="radio-vol-slider" type="range" min="0" max="1" step="0.05" value="${Attic.audio.volume}" aria-label="라디오 음량 조절" style="vertical-align:middle; width:160px;" />
+          </label>
+        </div>
+
+        <h4 style="margin-bottom:8px;">🕯️ 다락방 공간 ASMR 동시 켜기</h4>
+        <div style="display:grid; gap:10px;">
+          <label style="display:flex; align-items:center; gap:10px;">
+            <input type="checkbox" data-asmr="rain" ${Attic.audio.asmr.rain.on ? 'checked' : ''} /> 🌧️ 창가 투두둑 빗소리
+          </label>
+          <label style="display:flex; align-items:center; gap:10px;">
+            <input type="checkbox" data-asmr="fire" ${Attic.audio.asmr.fire.on ? 'checked' : ''} /> 🔥 무쇠 화로 타닥타닥 장작 소리
+          </label>
+          <label style="display:flex; align-items:center; gap:10px;">
+            <input type="checkbox" data-asmr="purr" ${Attic.audio.asmr.purr.on ? 'checked' : ''} /> 🐈 삼색이 고양이 골골송
+          </label>
+        </div>
+      </div>`
+    );
+
+    document.getElementById('radio-ch-group').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ch]');
+      if (!b) return;
+      startRadioChannel(Number(b.dataset.ch));
+      Attic.openRadioModal();
+    });
+
+    document.getElementById('btn-radio-stop').addEventListener('click', () => {
+      stopRadioOnly();
+      Attic.openRadioModal();
+    });
+
+    document.getElementById('radio-vol-slider').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      Attic.audio.volume = v;
+      if (Attic.audio.masterGain) Attic.audio.masterGain.gain.value = v;
+      if (Attic.audio.extAudio) Attic.audio.extAudio.volume = v;
+    });
+
+    document.querySelectorAll('[data-asmr]').forEach((chk) => {
+      chk.addEventListener('change', (e) => {
+        toggleAsmr(e.target.dataset.asmr, e.target.checked);
+      });
+    });
+  };
+
+  /* ================= 8. 접근성 핫스팟 배치 & 클럽장 드래그 위치 편집기 & 라우팅 ================= */
+  function buildHotspots() {
+    const layer = document.getElementById('hotspots-layer');
+    const stage = document.getElementById('room-stage');
+    if (!layer || !stage) return;
+    layer.innerHTML = '';
+
+    const spots = CFG.HOTSPOTS || {};
+    Object.keys(spots).forEach((key) => {
+      const s = spots[key];
+      const div = document.createElement('div');
+      div.className = 'hotspot';
+      div.dataset.spotKey = key;
+      div.setAttribute('role', 'button');
+      div.setAttribute('tabindex', '0');
+      div.setAttribute('aria-label', s.label || key);
+      div.style.left = s.left + '%';
+      div.style.top = s.top + '%';
+      div.style.width = s.width + '%';
+      div.style.height = s.height + '%';
+      div.innerHTML = `<span class="hotspot-badge" aria-hidden="true">${s.icon || ''} ${s.label}</span>`;
+
+      let dragging = false;
+      let moved = false;
+      let startX = 0, startY = 0, origL = s.left, origT = s.top;
+
+      div.addEventListener('pointerdown', (e) => {
+        if (!Attic.editMode) return;
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        origL = s.left;
+        origT = s.top;
+        div.setPointerCapture(e.pointerId);
+        e.stopPropagation();
+      });
+
+      div.addEventListener('pointermove', (e) => {
+        if (!dragging || !Attic.editMode) return;
+        const rect = stage.getBoundingClientRect();
+        const dxPct = ((e.clientX - startX) / rect.width) * 100;
+        const dyPct = ((e.clientY - startY) / rect.height) * 100;
+        if (Math.abs(dxPct) > 0.2 || Math.abs(dyPct) > 0.2) moved = true;
+        s.left = Number(Math.max(2, Math.min(98, origL + dxPct)).toFixed(1));
+        s.top = Number(Math.max(2, Math.min(98, origT + dyPct)).toFixed(1));
+        div.style.left = s.left + '%';
+        div.style.top = s.top + '%';
+      });
+
+      div.addEventListener('pointerup', () => { dragging = false; });
+
+      div.addEventListener('click', () => {
+        if (Attic.editMode) {
+          if (!moved) showHotspotCopyModal();
+          return;
+        }
+        Attic.handleSpotClick(key);
+      });
+
+      // 키보드(스크린 리더) Enter / Space 탐색 지원
+      div.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (Attic.editMode) {
+            showHotspotCopyModal();
+          } else {
+            Attic.handleSpotClick(key);
+          }
+        }
+      });
+
+      layer.appendChild(div);
+    });
+
+    syncOverlayCoords();
+  }
+
+  function syncOverlayCoords() {
+    const spots = CFG.HOTSPOTS || {};
+    const catBubble = document.getElementById('cat-pose-bubble');
+    if (catBubble && spots.cat) {
+      catBubble.style.left = spots.cat.left + '%';
+      catBubble.style.top = (spots.cat.top - spots.cat.height * 0.55) + '%';
+    }
+    const stoveFx = document.getElementById('stove-live-fx');
+    if (stoveFx && spots.stove) {
+      stoveFx.style.left = spots.stove.left + '%';
+      stoveFx.style.top = spots.stove.top + '%';
+      stoveFx.style.width = spots.stove.width + '%';
+      stoveFx.style.height = spots.stove.height + '%';
+    }
+  }
+
+  function showHotspotCopyModal() {
+    const code = 'HOTSPOTS: ' + JSON.stringify(CFG.HOTSPOTS, null, 2);
+    Attic.openModal(
+      '📐 수정된 핫스팟 % 좌표 코드',
+      `<p style="margin-bottom:10px;">드래그해서 맞춘 좌표입니다. 복사해서 <code>settings.js</code>의 <code>HOTSPOTS</code> 부분에 덮어씌우면 영구 반영됩니다.</p>
+       <textarea class="textarea-field" rows="12" aria-label="핫스팟 좌표 설정 코드" readonly>${code}</textarea>
+       <button id="btn-copy-spots" class="btn-primary" style="margin-top:10px;">📋 좌표 코드 복사하기</button>`
+    );
+    document.getElementById('btn-copy-spots').onclick = () => {
+      navigator.clipboard.writeText(code);
+      Attic.toast('HOTSPOTS 좌표 코드가 클립보드에 복사되었습니다!');
+    };
+  }
+
+  Attic.handleSpotClick = function (spotKey) {
+    if (spotKey === 'radio') return Attic.openRadioModal();
+
+    if (spotKey === 'tangerine') {
+      Attic.peeledTangerines++;
+      return Attic.toast(`🍊 코타츠 위 달콤한 귤을 ${Attic.peeledTangerines}개째 까먹었습니다!`);
+    }
+
+    if (spotKey === 'stove') {
+      const total = (Attic.data && Attic.data.clubTotalSeasonPoints) || 0;
+      const stageDesc = [
+        '1단계: 잔잔한 숯불이 온기를 머금고 있습니다.',
+        '2단계: 타닥타닥 장작불이 활기차게 타오릅니다!',
+        '3단계: 무쇠 주전자에 물이 보글보글 끓어 하얀 김이 피어오릅니다!',
+        '4단계: 만찬 달성! 다락방 가득 따뜻한 차와 군고구마 향기가 퍼집니다!'
+      ];
+      return Attic.openModal(
+        '🔥 다락방 협동 무쇠 화로 & 주전자',
+        `<div style="text-align:center; padding:12px;">
+          <div style="font-size:3rem; margin-bottom:8px;" aria-hidden="true">${Attic.stoveStage >= 3 ? '🫖🔥' : '🔥'}</div>
+          <h3 style="margin-bottom:8px;">현재 모임 합산 포인트: ${total}P</h3>
+          <p style="color:var(--ink-sub); margin-bottom:14px;">${stageDesc[(Attic.stoveStage || 1) - 1]}</p>
+        </div>`
+      );
+    }
+
+    if (spotKey === 'ladderOut') {
+      if (confirm('사다리를 타고 내려가 다락방을 나서시겠습니까? (로그아웃)')) {
+        Attic.logout();
+      }
+      return;
+    }
+
+    if (spotKey === 'cat') {
+      Attic.playCatMeow();
+      cycleCatPose();
+    }
+
+    if (window.AtticFeatures && typeof window.AtticFeatures.openSpot === 'function') {
+      window.AtticFeatures.openSpot(spotKey);
+    } else {
+      Attic.openModal(
+        '🕯️ 다락방 공간 준비 중',
+        `<p>기능 파일(<code>app-features.js</code>)이 확인되지 않았습니다.</p>`
+      );
+    }
+  };
+
+  /* ================= 9. 삼색이 고양이 6포즈 순환 & 출석 인증 팝업 ================= */
+  function cycleCatPose() {
+    Attic.cat.poseIndex = (Attic.cat.poseIndex + 1) % Attic.cat.poses.length;
+    const bubble = document.getElementById('cat-pose-bubble');
+    if (bubble) bubble.textContent = Attic.cat.poses[Attic.cat.poseIndex];
+  }
+
+  function openAttendanceModal() {
+    Attic.openModal(
+      '☕ 북토크 모임 출석 인증 (+50P)',
+      `<div style="max-width:420px; margin:0 auto; text-align:center;">
+        <p style="margin-bottom:14px; color:var(--ink-sub);">오늘 북토크 모임에서 클럽장님이 알려준 출석 암호를 입력하면 이달의 출석 보충 포인트(+50P)가 적립됩니다.</p>
+        <input id="inp-attend-code" class="input-field" aria-label="북토크 출석 암호 입력" placeholder="출석 암호 입력 (예: ATTEND_01)" style="text-align:center; margin-bottom:12px;" />
+        <button id="btn-submit-attend" class="btn-primary" style="width:100%;">출석 도장 찍기</button>
+      </div>`
+    );
+    document.getElementById('btn-submit-attend').onclick = async () => {
+      const code = document.getElementById('inp-attend-code').value.trim();
+      if (!code) return Attic.toast('출석 암호를 입력해 주세요.');
+      try {
+        const res = await Attic.api('CHECK_ATTENDANCE', { attendanceCode: code });
+        Attic.toast(res.message || '처리 완료');
+        if (res.success) {
+          await Attic.refreshAtticData();
+          Attic.closeModal();
+        }
+      } catch (err) {
+        Attic.toast(err.message);
+      }
+    };
+  }
+
+  /* ================= 10. 초기화 부트스트랩 ================= */
+  function initApp() {
+    if (CFG.IMAGES) {
+      document.documentElement.style.setProperty('--bg-scale', String(CFG.IMAGES.BG_SCALE || 1.045));
+      if (CFG.IMAGES.ENTRY_BG) document.getElementById('entry-bg-img').src = CFG.IMAGES.ENTRY_BG;
+      if (CFG.IMAGES.MAIN_BG) document.getElementById('room-bg-img').src = CFG.IMAGES.MAIN_BG;
+    }
+    if (CFG.CLUB_TITLE) {
+      document.title = CFG.CLUB_TITLE;
+      document.getElementById('entry-club-title').textContent = CFG.CLUB_TITLE;
+    }
+
+    initModalAccessibility();
+    document.getElementById('modal-close').addEventListener('click', Attic.closeModal);
+    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+      if (e.target.id === 'modal-backdrop') Attic.closeModal();
+    });
+
+    document.getElementById('btn-time-dial').addEventListener('click', openTimeWeatherDialModal);
+    document.getElementById('btn-attendance').addEventListener('click', openAttendanceModal);
+
+    document.getElementById('btn-edit-hotspots').addEventListener('click', (e) => {
+      Attic.editMode = !Attic.editMode;
+      document.getElementById('room-stage').classList.toggle('edit-mode', Attic.editMode);
+      e.currentTarget.textContent = Attic.editMode ? '✅ 위치 편집 완료(코드보기)' : '📐 위치 편집';
+      if (Attic.editMode) {
+        Attic.toast('점선 박스를 드래그해 그림 위치에 맞춘 뒤 상단 버튼을 다시 눌러 코드를 복사하세요.');
+      } else {
+        syncOverlayCoords();
+        showHotspotCopyModal();
+      }
+    });
+
+    document.getElementById('btn-admin-drawer').addEventListener('click', () => {
+      if (window.AtticFeatures && typeof window.AtticFeatures.openAdminDrawer === 'function') {
+        window.AtticFeatures.openAdminDrawer();
+      } else {
+        Attic.toast('app-features.js 파일을 확인해 주세요.');
+      }
+    });
+
+    document.querySelectorAll('.dock-btn').forEach((btn) => {
+      btn.addEventListener('click', () => Attic.handleSpotClick(btn.dataset.spot));
+    });
+
+    initPullCordEntry();
+    buildHotspots();
+    Attic.applyEnvironment();
+    initWeatherCanvas();
+    setInterval(Attic.applyEnvironment, 60000);
+    const catSec = (CFG.AMBIENCE && CFG.AMBIENCE.CAT_POSE_INTERVAL_SEC) || 25;
+    Attic.cat.timer = setInterval(cycleCatPose, catSec * 1000);
+
+    const saved = localStorage.getItem(SESSION_KEY);
+    if (saved) {
+      try {
+        Attic.session = JSON.parse(saved);
+        Attic.refreshAtticData()
+          .then(() => {
+            document.getElementById('entry-screen').classList.add('hidden');
+            document.getElementById('attic-screen').classList.remove('hidden');
+          })
+          .catch(() => localStorage.removeItem(SESSION_KEY));
+      } catch (_) {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initApp);
+  } else {
+    initApp();
+  }
+})();

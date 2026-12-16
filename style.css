@@ -1,0 +1,549 @@
+@import url('https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Pretendard:wght@400;500;600;700&display=swap');
+
+:root {
+  --wood-dark: #1d130d;
+  --wood-mid: #3a261a;
+  --wood-warm: #5c3d28;
+  --paper-bg: #faf4e8;
+  --paper-line: #e4d6c0;
+  --ink-main: #2a1d15;
+  --ink-sub: #6b5344;
+  --amber: #e8a849;
+  --amber-glow: rgba(244, 179, 80, 0.55);
+  --crimson: #c94038;
+  --forest: #35684b;
+  --serif: 'Gowun Batang', Georgia, serif;
+  --sans: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
+  --bg-scale: 1.045;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%;
+  background: #050403;
+  color: #f5ebd9;
+  font-family: var(--sans);
+  overflow: hidden;
+  user-select: none;
+}
+
+.hidden { display: none !important; }
+
+/* ================= 1. 첫 화면: 시크릿 사다리 입구 ================= */
+#entry-screen {
+  position: fixed; inset: 0; z-index: 100;
+  background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  overflow: hidden;
+  transition: opacity 0.9s ease;
+}
+
+.entry-bg-wrap {
+  position: absolute; inset: 0;
+  overflow: hidden;
+}
+.entry-bg-img {
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: center 35%;
+  transform: scale(var(--bg-scale));
+  transition: transform 1.5s cubic-bezier(0.22, 1, 0.36, 1), filter 1.2s ease;
+  filter: brightness(0.94);
+}
+
+/* 사다리 올라가는 1인칭 시점 애니메이션 */
+#entry-screen.climbing .entry-bg-img {
+  transform: scale(2.75) translateY(18%);
+  filter: brightness(1.85) blur(3px);
+}
+#entry-screen.climbing .entry-secret-ui {
+  opacity: 0; transform: translateY(30px); pointer-events: none;
+}
+.climb-whiteout {
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle at 50% 34%, #fff3d6 0%, #e89b3c 45%, #000 100%);
+  opacity: 0; transition: opacity 1.15s ease 0.25s;
+}
+#entry-screen.climbing .climb-whiteout { opacity: 1; }
+
+/* 해치 빛 클릭 유도 영역 (중앙 상단) */
+.hatch-click-trigger {
+  position: absolute; top: 16%; left: 50%; transform: translateX(-50%);
+  width: min(340px, 58vw); height: 42vh;
+  cursor: pointer; z-index: 5;
+  display: flex; align-items: flex-start; justify-content: center;
+}
+.hatch-whisper {
+  margin-top: 12px;
+  font-family: var(--serif); font-size: 0.85rem; letter-spacing: 0.14em;
+  color: rgba(255, 232, 192, 0.55);
+  text-shadow: 0 2px 10px #000;
+  animation: breathe 3.6s ease-in-out infinite;
+}
+@keyframes breathe {
+  0%, 100% { opacity: 0.35; transform: translateY(0); }
+  50% { opacity: 0.88; transform: translateY(-3px); }
+}
+
+/* 미니멀 시크릿 입력 영역 */
+.entry-secret-ui {
+  position: relative; z-index: 10;
+  margin-bottom: clamp(28px, 6vh, 64px);
+  width: min(350px, 88vw);
+  text-align: center;
+  transition: all 0.5s ease;
+}
+.entry-club-title {
+  font-family: var(--serif);
+  font-size: 1.05rem; letter-spacing: 0.24em;
+  color: rgba(247, 224, 186, 0.78);
+  margin-bottom: 14px;
+  text-shadow: 0 2px 12px #000;
+}
+
+.secret-box {
+  background: rgba(14, 9, 6, 0.68);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(232, 168, 73, 0.26);
+  border-radius: 16px;
+  padding: 16px 18px 14px;
+  box-shadow: 0 16px 45px rgba(0, 0, 0, 0.85);
+  opacity: 0.82;
+  transition: opacity 0.35s, border-color 0.35s, transform 0.35s;
+}
+.secret-box:focus-within, .secret-box.awake {
+  opacity: 1;
+  border-color: rgba(232, 168, 73, 0.65);
+  transform: translateY(-2px);
+}
+
+.secret-input {
+  width: 100%;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(232, 168, 73, 0.38);
+  padding: 8px 6px;
+  text-align: center;
+  color: #ffeed2;
+  font-family: var(--serif);
+  font-size: 1rem; letter-spacing: 0.12em;
+  outline: none;
+}
+.secret-input::placeholder { color: rgba(235, 206, 168, 0.4); font-size: 0.88rem; }
+
+/* 아래로 당겨 내리는 다락방 사다리 줄 (Pull-cord UX) */
+.pull-cord-area {
+  margin-top: 14px;
+  display: flex; flex-direction: column; align-items: center;
+}
+.pull-hint {
+  font-size: 0.76rem; color: rgba(235, 206, 168, 0.58);
+  margin-bottom: 6px; letter-spacing: 0.04em;
+}
+.pull-track {
+  position: relative;
+  width: 44px; height: 68px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px dashed rgba(232, 168, 73, 0.3);
+  display: flex; justify-content: center;
+}
+.pull-rope {
+  position: absolute; top: 0; width: 2px; height: 22px;
+  background: linear-gradient(to bottom, rgba(232,168,73,0.2), var(--amber));
+}
+.pull-ring {
+  position: absolute; top: 10px;
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 3px solid var(--amber);
+  background: radial-gradient(circle, rgba(232,168,73,0.35), rgba(20,12,6,0.9));
+  box-shadow: 0 0 14px var(--amber-glow);
+  cursor: grab; touch-action: none;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.75rem; color: #ffe7b8;
+  transition: box-shadow 0.2s;
+}
+.pull-ring:active { cursor: grabbing; box-shadow: 0 0 22px var(--amber); }
+
+.entry-msg {
+  min-height: 18px; margin-top: 8px;
+  font-size: 0.78rem; color: #ff9b85;
+}
+
+/* ================= 2. 메인 화면: 다락방 파노라마 ================= */
+#attic-screen {
+  position: fixed; inset: 0;
+  background: #0d0805;
+  display: flex; flex-direction: column;
+}
+
+/* 상단 미니멀 HUD 바 */
+.top-hud {
+  position: fixed; top: 12px; left: 14px; right: 14px; z-index: 40;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  pointer-events: none;
+  flex-wrap: wrap;
+}
+.hud-group {
+  display: flex; align-items: center; gap: 8px;
+  pointer-events: auto; flex-wrap: wrap;
+}
+.hud-pill {
+  background: rgba(20, 13, 8, 0.76);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(232, 168, 73, 0.32);
+  color: #f7e8d0;
+  padding: 6px 13px; border-radius: 999px;
+  font-size: 0.82rem;
+  display: inline-flex; align-items: center; gap: 7px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+}
+.hud-btn {
+  cursor: pointer; transition: all 0.2s;
+}
+.hud-btn:hover {
+  border-color: var(--amber); background: rgba(45, 28, 17, 0.9);
+  transform: translateY(-1px);
+}
+.hud-btn.live-meet {
+  background: linear-gradient(135deg, #b8332a, #e06d2b);
+  border-color: #ffd39b; color: #fff; font-weight: 600;
+  animation: pulseGlow 2.2s infinite;
+}
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 10px rgba(224,109,43,0.5); }
+  50% { box-shadow: 0 0 22px rgba(255,196,112,0.9); }
+}
+
+.point-bar-mini {
+  width: 64px; height: 6px; background: rgba(255,255,255,0.16);
+  border-radius: 4px; overflow: hidden;
+}
+.point-bar-fill {
+  height: 100%; width: 0%;
+  background: linear-gradient(90deg, var(--amber), #ffe28a);
+  transition: width 0.5s ease;
+}
+
+/* 16:9 파노라마 뷰포트 (원본 이미지 1:1 밀착으로 좌표 오차 완벽 제거) */
+.panorama-scroll {
+  flex: 1; width: 100%; height: 100%;
+  overflow: auto;
+  display: flex;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.panorama-scroll::-webkit-scrollbar { display: none; }
+
+.room-stage {
+  position: relative;
+  margin: auto;
+  flex-shrink: 0;
+  overflow: hidden;
+  line-height: 0;
+}
+
+/* 투명 창문 PNG 사용 시 뒤에서 비치는 실제 하늘 */
+.sky-backdrop {
+  position: absolute; inset: 0; z-index: 0;
+  transition: background 1.2s ease;
+}
+
+.room-bg-img {
+  position: relative; z-index: 1;
+  display: block;
+  width: 100vw; height: auto;
+  transform: scale(var(--bg-scale));
+  pointer-events: none;
+}
+
+@media (max-aspect-ratio: 16/9) {
+  .room-bg-img {
+    width: auto; height: 100vh;
+  }
+}
+
+/* 12단계 실시간 조명 / 햇살 / 밤 전구 / 창밖 날씨 레이어 */
+.layer-fx {
+  position: absolute; inset: 0; z-index: 5;
+  width: 100%; height: 100%;
+  pointer-events: none; transition: all 1.2s ease;
+}
+
+/* 창문 하늘 소프트 틴트 (사각 테두리 없이 창문 윗유리 중앙만 은은하게 물들임) */
+#fx-window-sky {
+  inset: auto;
+  left: 49.2%; top: 19.8%; width: 14.2%; height: 25.5%;
+  border-radius: 45%;
+  filter: blur(22px);
+  mix-blend-mode: multiply; opacity: 0.48;
+}
+
+/* 낮 사선 햇살 (God Rays) */
+#fx-sunbeams {
+  background: linear-gradient(124deg,
+    transparent 35%,
+    rgba(255, 244, 204, 0.34) 47%,
+    rgba(255, 224, 150, 0.16) 57%,
+    transparent 68%);
+  mix-blend-mode: screen; opacity: 0;
+}
+
+/* 밤 어두움 레이어: 스탠드·랜턴·코타츠·화로·천장전구 주변은 동그랗게 뚫어 밝기 보존! */
+#fx-ambient {
+  mix-blend-mode: multiply; opacity: 1;
+  -webkit-mask-image:
+    radial-gradient(circle at 87.3% 46.5%, transparent 2%, rgba(0,0,0,0.25) 9%, #000 19%),
+    radial-gradient(circle at 72.0% 49.2%, transparent 1.5%, rgba(0,0,0,0.3) 7%, #000 15%),
+    radial-gradient(circle at 45.8% 68.5%, transparent 2%, rgba(0,0,0,0.22) 10%, #000 22%),
+    radial-gradient(circle at 33.4% 62.0%, transparent 1%, rgba(0,0,0,0.35) 6%, #000 14%),
+    linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.7) 18%, #000 32%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle at 87.3% 46.5%, transparent 2%, rgba(0,0,0,0.25) 9%, #000 19%),
+    radial-gradient(circle at 72.0% 49.2%, transparent 1.5%, rgba(0,0,0,0.3) 7%, #000 15%),
+    radial-gradient(circle at 45.8% 68.5%, transparent 2%, rgba(0,0,0,0.22) 10%, #000 22%),
+    radial-gradient(circle at 33.4% 62.0%, transparent 1%, rgba(0,0,0,0.35) 6%, #000 14%),
+    linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.7) 18%, #000 32%);
+  mask-composite: intersect;
+}
+
+/* 밤 실내 전구·스탠드·랜턴 따뜻한 주황빛 확산 */
+#fx-night-lamps {
+  opacity: 0;
+  mix-blend-mode: screen;
+  background:
+    radial-gradient(circle at 87.3% 46.5%, rgba(255, 205, 120, 0.56) 0%, rgba(255, 162, 62, 0.22) 10%, transparent 22%),
+    radial-gradient(circle at 72.0% 49.2%, rgba(255, 195, 105, 0.48) 0%, rgba(255, 155, 55, 0.18) 8%, transparent 17%),
+    radial-gradient(circle at 45.8% 68.5%, rgba(255, 198, 110, 0.54) 0%, rgba(255, 156, 54, 0.22) 11%, transparent 24%),
+    radial-gradient(circle at 33.4% 62.0%, rgba(255, 132, 46, 0.44) 0%, transparent 13%),
+    radial-gradient(ellipse at 50% 12%, rgba(255, 208, 125, 0.34) 0%, transparent 46%);
+}
+
+/* 빈티지 라디오 재생 중 진공관 불빛 & 음표 애니메이션 */
+.radio-live-fx {
+  position: absolute; left: 15.6%; top: 59.6%; width: 6.2%; height: 8.8%;
+  transform: translate(-50%, -50%); pointer-events: none; z-index: 12;
+  opacity: 0; transition: opacity 0.5s ease;
+}
+.radio-live-fx.playing { opacity: 1; }
+.radio-dial-glow {
+  position: absolute; left: 48%; top: 54%; width: 65%; height: 38%;
+  transform: translate(-50%, -50%); border-radius: 6px;
+  background: radial-gradient(circle, rgba(255, 196, 82, 0.85) 0%, rgba(255, 140, 36, 0.35) 55%, transparent 80%);
+  mix-blend-mode: screen;
+  animation: flicker 1.6s infinite alternate;
+}
+.music-note {
+  position: absolute; left: 55%; top: 10%;
+  color: #ffe29a; font-size: 1.05rem;
+  text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+  animation: floatNote 2.8s infinite ease-out;
+}
+.music-note.n2 { left: 30%; animation-delay: 1.4s; font-size: 0.92rem; }
+@keyframes floatNote {
+  0% { transform: translate(0, 4px) scale(0.7); opacity: 0; }
+  25% { opacity: 0.95; }
+  100% { transform: translate(12px, -34px) scale(1.15); opacity: 0; }
+}
+
+/* 화로 불꽃 & 주전자 주둥이 수증기 위치 정밀 보정 */
+.stove-live-fx {
+  position: absolute; left: 33.2%; top: 58.6%; width: 9.0%; height: 24.0%;
+  transform: translate(-50%, -50%); pointer-events: none; z-index: 12;
+}
+.stove-ember-glow {
+  position: absolute; left: 53%; top: 62%; width: 42%; height: 24%;
+  transform: translate(-50%, -50%); border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,115,32,0.72), transparent 72%);
+  animation: flicker 1.8s infinite alternate;
+  opacity: 0.35;
+}
+.kettle-steam {
+  position: absolute; left: 80%; top: 6%;
+  width: 24px; height: 45px; opacity: 0;
+  transition: opacity 0.6s;
+}
+.kettle-steam.boiling { opacity: 0.85; }
+.steam-puff {
+  position: absolute; bottom: 0; left: 4px;
+  width: 14px; height: 14px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.55); filter: blur(4px);
+  animation: riseSteam 2.4s infinite ease-out;
+}
+.steam-puff:nth-child(2) { animation-delay: 0.8s; left: 8px; }
+.steam-puff:nth-child(3) { animation-delay: 1.6s; left: 2px; }
+@keyframes flicker {
+  0% { transform: translate(-50%, -50%) scale(0.92); }
+  100% { transform: translate(-50%, -50%) scale(1.12); }
+}
+@keyframes riseSteam {
+  0% { transform: translateY(0) scale(0.6); opacity: 0.75; }
+  100% { transform: translateY(-38px) scale(1.9); opacity: 0; }
+}
+
+/* 삼색이 상태 말풍선 */
+.cat-pose-bubble {
+  position: absolute; left: 61.0%; top: 48.5%; transform: translate(-50%, -100%);
+  background: rgba(28, 18, 12, 0.82); border: 1px solid rgba(232,168,73,0.45);
+  color: #ffe9c4; padding: 4px 10px; border-radius: 12px;
+  font-size: 0.74rem; white-space: nowrap; pointer-events: none; z-index: 16;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+  line-height: 1.3;
+}
+
+/* 인터랙티브 핫스팟 레이어 100% 고정 */
+#hotspots-layer {
+  position: absolute; inset: 0; z-index: 20;
+  width: 100%; height: 100%;
+  pointer-events: none;
+}
+.hotspot {
+  position: absolute; transform: translate(-50%, -50%);
+  pointer-events: auto; cursor: pointer; border-radius: 12px;
+  line-height: 1.3;
+  transition: background 0.25s, box-shadow 0.25s;
+}
+.hotspot:hover {
+  background: rgba(255, 214, 140, 0.1);
+  box-shadow: 0 0 22px rgba(245, 188, 98, 0.28), inset 0 0 12px rgba(255, 214, 140, 0.15);
+}
+.hotspot-badge {
+  position: absolute; left: 50%; top: 6px; transform: translateX(-50%) translateY(4px);
+  background: rgba(22, 14, 9, 0.9); border: 1px solid var(--amber);
+  color: #ffecd0; padding: 4px 10px; border-radius: 99px;
+  font-size: 0.76rem; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: all 0.22s ease;
+  box-shadow: 0 6px 16px rgba(0,0,0,0.6);
+}
+.hotspot:hover .hotspot-badge { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* 클럽장 위치 편집 모드 */
+.edit-mode .hotspot {
+  border: 2px dashed #ffcf56;
+  background: rgba(255, 196, 70, 0.22);
+  cursor: move;
+}
+.edit-mode .hotspot .hotspot-badge { opacity: 1; }
+
+/* 하단 모바일/빠른 이동 도크 */
+.bottom-dock {
+  position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 40; max-width: 94vw; overflow-x: auto;
+  background: rgba(20, 13, 8, 0.84); backdrop-filter: blur(10px);
+  border: 1px solid rgba(232, 168, 73, 0.34);
+  border-radius: 999px; padding: 6px 10px;
+  display: flex; align-items: center; gap: 4px;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.65);
+}
+.dock-btn {
+  background: transparent; border: none; color: #f3e2c7;
+  padding: 6px 11px; border-radius: 99px; cursor: pointer;
+  font-size: 0.8rem; white-space: nowrap; font-family: var(--sans);
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: background 0.2s, color 0.2s;
+}
+.dock-btn:hover { background: rgba(232, 168, 73, 0.22); color: #fff; }
+
+/* ================= 3. 공통 양피지/원목 모달 디자인 ================= */
+.modal-backdrop {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(8, 5, 3, 0.72); backdrop-filter: blur(5px);
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+}
+.modal-card {
+  width: min(880px, 95vw); max-height: 88vh;
+  background: var(--paper-bg); color: var(--ink-main);
+  border: 3px solid var(--wood-warm); border-radius: 18px;
+  box-shadow: 0 24px 70px rgba(0,0,0,0.85);
+  display: flex; flex-direction: column; overflow: hidden;
+  user-select: text;
+}
+.modal-header {
+  background: var(--wood-mid); color: #faebd7;
+  padding: 14px 20px;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 2px solid var(--amber);
+}
+.modal-title { font-family: var(--serif); font-size: 1.15rem; font-weight: 700; }
+.modal-close {
+  background: transparent; border: none; color: #f5d7a8;
+  font-size: 1.35rem; cursor: pointer; line-height: 1;
+}
+.modal-body {
+  padding: 20px; overflow-y: auto; flex: 1;
+  line-height: 1.6; font-size: 0.94rem;
+}
+
+/* 모달 내부 폼/카드 공통 유틸 */
+.btn-primary {
+  background: var(--wood-warm); color: #fff7ea;
+  border: 1px solid var(--amber); border-radius: 10px;
+  padding: 9px 16px; font-weight: 600; cursor: pointer;
+  font-family: var(--sans); transition: filter 0.2s;
+}
+.btn-primary:hover { filter: brightness(1.14); }
+.btn-outline {
+  background: #fffaf0; color: var(--wood-mid);
+  border: 1px solid #c9b393; border-radius: 10px;
+  padding: 7px 13px; cursor: pointer; font-size: 0.85rem;
+}
+.input-field, .textarea-field, .select-field {
+  width: 100%; padding: 9px 12px; border-radius: 9px;
+  border: 1px solid #cbb799; background: #fffdf8;
+  color: var(--ink-main); font-family: var(--sans); font-size: 0.92rem;
+}
+.tabs-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 1px solid var(--paper-line); padding-bottom: 10px; }
+.tab-chip {
+  padding: 7px 14px; border-radius: 99px; border: 1px solid #cbb799;
+  background: #f2e7d5; color: var(--ink-sub); cursor: pointer; font-weight: 600; font-size: 0.85rem;
+}
+.tab-chip.active { background: var(--wood-mid); color: #ffe8c2; border-color: var(--wood-mid); }
+
+.toast-box {
+  position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%);
+  z-index: 150; background: rgba(25, 16, 10, 0.94);
+  border: 1px solid var(--amber); color: #fff1d6;
+  padding: 10px 20px; border-radius: 99px; font-size: 0.88rem;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.6);
+}
+
+@media (max-width: 768px) {
+  .top-hud { top: 8px; left: 8px; right: 8px; }
+  .hud-pill { font-size: 0.75rem; padding: 5px 10px; }
+  .modal-body { padding: 14px; }
+}
+
+/* ================= 4. 웹 접근성(키보드 포커스 & 모션 민감도 배려) ================= */
+.pull-ring:focus-visible,
+.hud-btn:focus-visible,
+.dock-btn:focus-visible,
+.btn-primary:focus-visible,
+.btn-outline:focus-visible,
+.tab-chip:focus-visible,
+.modal-close:focus-visible,
+.hatch-click-trigger:focus-visible {
+  outline: 2.5px solid #ffd875;
+  outline-offset: 3px;
+}
+
+.hotspot:focus-visible {
+  outline: 2.5px solid #ffd875;
+  background: rgba(255, 214, 140, 0.16);
+  box-shadow: 0 0 24px rgba(255, 200, 98, 0.45);
+}
+.hotspot:focus-visible .hotspot-badge {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.modal-title:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.15s !important;
+  }
+}
