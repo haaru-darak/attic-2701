@@ -367,7 +367,7 @@
 
     const START_TOP = 10;
     const MAX_PULL = 34;
-    const KEY_HOLD_MS = 2200; // 2.2초 묵직한 홀드
+    const KEY_HOLD_MS = 1500; // 1.5초 묵직한 홀드
 
     let dragging = false;
     let startY = 0;
@@ -449,9 +449,8 @@
         msgEl.textContent = res.message || '다락방으로 올라갑니다...';
         entryScreen.classList.add('climbing');
 
-        const dataPromise = Attic.refreshAtticData();
-        await new Promise((r) => setTimeout(r, 1250));
-        await dataPromise;
+        Attic.refreshAtticData().catch((e) => Attic.toast(e.message));
+        await new Promise((r) => setTimeout(r, 500));
 
         showMainAtticScreen();
         codeInput.value = '';

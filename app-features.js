@@ -137,14 +137,15 @@
     const books = (d.books || []).slice().sort((a, b) => a.monthNo - b.monthNo);
     const members = d.members || [];
     const me = d.me || {};
-    const activeTab = defaultTab || 'SEASON';
+    const activeTab = defaultTab || 'OVERVIEW';
 
     const tabsHtml = `
       <div class="tabs-row" style="justify-content:space-between; align-items:center;">
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="tab-chip ${activeTab === 'SEASON' ? 'active' : ''}" data-shelf-tab="SEASON">🌟 이번 시즌 5권의 책</button>
-          <button class="tab-chip ${activeTab === 'MEMBERS' ? 'active' : ''}" data-shelf-tab="MEMBERS">🪵 멤버별 개인 책장 (${members.length}칸)</button>
-          <button class="tab-chip ${activeTab === 'MY_TRINKET' ? 'active' : ''}" data-shelf-tab="MY_TRINKET">🖋️ 내 소품 · 뱃지 설정</button>
+          <button class="tab-chip ${activeTab === 'OVERVIEW' ? 'active' : ''}" data-shelf-tab="OVERVIEW">🏛️ 다락방 전체 책장</button>
+          <button class="tab-chip ${activeTab === 'SEASON' ? 'active' : ''}" data-shelf-tab="SEASON">🌟 이번 시즌 5권</button>
+          <button class="tab-chip ${activeTab === 'MEMBERS' ? 'active' : ''}" data-shelf-tab="MEMBERS">🪵 멤버별 책장 (${members.length}칸)</button>
+          <button class="tab-chip ${activeTab === 'MY_TRINKET' ? 'active' : ''}" data-shelf-tab="MY_TRINKET">🖋️ 내 소품 · 뱃지</button>
         </div>
         <button id="btn-Header-logout" class="btn-outline" style="font-size:0.78rem;">🪜 사다리 내려가기</button>
       </div>
@@ -163,9 +164,92 @@
     });
 
     const box = document.getElementById('shelf-tab-content');
-    if (activeTab === 'SEASON') renderSeasonBooksTab(box, books);
+    if (activeTab === 'OVERVIEW') renderGrandOverviewTab(box, books, members);
+    else if (activeTab === 'SEASON') renderSeasonBooksTab(box, books);
     else if (activeTab === 'MEMBERS') renderMemberShelvesTab(box, members, books, targetUid || me.uid);
     else if (activeTab === 'MY_TRINKET') renderMyTrinketTab(box);
+  }
+
+  // [신규] 모든 사람의 책장 칸과 시즌 선반이 한눈에 보이는 큰 원목 책장 허브
+  function renderGrandOverviewTab(container, books, members) {
+    const seasonMiniSpines = books.length
+      ? books.map((b) => {
+          const sc = parseSpineColors(b.spineColor);
+          return `<div style="
+            width:34px; height:105px; background:${esc(sc.bg)}; color:${esc(sc.fg)};
+            border-radius:4px 4px 2px 2px; padding:6px 3px; font-family:var(--serif);
+            font-size:0.72rem; font-weight:700; writing-mode:vertical-rl;
+            display:flex; align-items:center; justify-content:center; overflow:hidden;
+            box-shadow:-2px 3px 6px rgba(0,0,0,0.35);
+          " title="[${b.monthNo}월] ${esc(b.title)}">${esc(b.title.slice(0, 9))}</div>`;
+        }).join('')
+      : `<span style="color:#d8be9c; font-size:0.84rem;">아직 등록된 시즌 도서가 없습니다.</span>`;
+
+    const cubbiesHtml = members.map((m) => {
+      const trinket = getTrinketObj(m.trinketId);
+      const miniSpines = books.map((b) => {
+        const st = getBookMissionStatus(m.uid, b.bookId);
+        if (st.count === 0) return '';
+        const sc = parseSpineColors(b.spineColor);
+        return `<div style="
+          width:18px; height:68px; background:${esc(sc.bg)}; color:${esc(sc.fg)};
+          border-radius:2px; font-size:0.55rem; display:flex; align-items:flex-start;
+          justify-content:center; padding-top:3px; box-shadow:-1px 2px 4px rgba(0,0,0,0.4);
+        " title="${esc(b.title)} (${st.count}/4)">${st.all4 ? '⭐' : ''}</div>`;
+      }).join('');
+
+      return `
+        <div data-go-member="${esc(m.uid)}" style="
+          background:linear-gradient(180deg, #3c2618 0%, #27170e 100%);
+          border:3px solid #5a3b25; border-bottom:8px solid #1c1009; border-radius:10px;
+          padding:11px 12px 9px; cursor:pointer; color:#ffeed4;
+          display:flex; flex-direction:column; justify-content:space-between; min-height:138px;
+          transition:transform 0.18s, border-color 0.18s;
+        " onmouseover="this.style.transform='translateY(-3px)';this.style.borderColor='#e8a849'"
+          onmouseout="this.style.transform='none';this.style.borderColor='#5a3b25'">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.84rem;">
+            <strong>${trinket.icon} ${esc(m.nickname)}</strong>
+            <span style="font-size:0.74rem; color:#ffd479;">${m.seasonPoints}P ${m.rewardAchieved ? '🏆' : ''}</span>
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:4px; min-height:74px; padding-top:8px;">
+            ${miniSpines || `<span style="font-size:0.74rem; color:#9e8267; align-self:center;">첫 책을 기다리는 중</span>`}
+            <span style="margin-left:auto; font-size:1.45rem;" title="${esc(trinket.name)}">${trinket.icon}</span>
+          </div>
+        </div>`;
+    }).join('');
+
+    container.innerHTML = `
+      <div style="background:#311e12; padding:16px; border-radius:16px; border:4px solid #4e321f; box-shadow:inset 0 4px 18px rgba(0,0,0,0.45);">
+        <!-- 상단 중앙 선반: 이번 시즌 5권의 책 -->
+        <div id="go-season-shelf" style="
+          background:linear-gradient(180deg, #4b3120 0%, #2f1d11 100%);
+          border:2px solid #754e32; border-bottom:9px solid #1d1109; border-radius:12px;
+          padding:13px 16px 10px; margin-bottom:16px; cursor:pointer;
+        " onmouseover="this.style.borderColor='#e8a849'" onmouseout="this.style.borderColor='#754e32'">
+          <div style="display:flex; justify-content:space-between; align-items:center; color:#ffe6bf; margin-bottom:10px;">
+            <strong>🌟 이번 시즌 다락방 선정 도서 (5권)</strong>
+            <span style="font-size:0.78rem; color:#ffd479;">선반 클릭해서 자세히 보기 ▶</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:flex-end; min-height:108px;">
+            ${seasonMiniSpines}
+          </div>
+        </div>
+
+        <!-- 하단 격자 선반: 멤버 전원의 개인 책장 칸 -->
+        <div style="color:#f3cfa4; font-size:0.82rem; margin-bottom:9px; display:flex; justify-content:space-between;">
+          <span>🪵 <strong>다락방 식구들의 개인 책장 칸 (${members.length}명)</strong></span>
+          <span>각 칸을 누르면 그 멤버의 책장과 기록으로 들어갑니다</span>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:10px;">
+          ${cubbiesHtml || `<p style="color:#cbb292;">아직 등록된 멤버가 없습니다.</p>`}
+        </div>
+      </div>
+    `;
+
+    document.getElementById('go-season-shelf').onclick = () => openBookshelfModal('SEASON');
+    container.querySelectorAll('[data-go-member]').forEach((card) => {
+      card.onclick = () => openBookshelfModal('MEMBERS', card.dataset.goMember);
+    });
   }
 
   function renderSeasonBooksTab(container, books) {
@@ -1442,7 +1526,7 @@
     openSpot: function (spotKey) {
       switch (spotKey) {
         case 'bookshelf':
-          return openBookshelfModal('SEASON');
+          return openBookshelfModal('OVERVIEW');
         case 'polaroid':
           return openPolaroidModal();
         case 'corkboard':
