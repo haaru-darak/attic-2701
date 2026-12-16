@@ -1002,41 +1002,183 @@
     renderQuizStep();
   }
 
-  /* ================= 6. 창가 방명록 & 타임캡슐 (일반 / 모임날 개봉 / 내 완독 후 개봉) ================= */
+  /* ================= 6. 창가 방명록 & 타임캡슐 (코르크 메모판 & 포스트잇) ================= */
   function openWindowCapsuleModal() {
     const curBook = getCurrentBook();
     const capsules = ((Attic.data && Attic.data.capsules) || []).slice().reverse();
 
-    const listHtml = capsules.length
+    // 작성 시각·닉네임·내용을 기반으로 매번 같은 랜덤 위치·각도·색상을 뽑는 경량 해시
+    function hashSeed(str) {
+      let h = 2166136261;
+      for (let i = 0; i < str.length; i++) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return Math.abs(h);
+    }
+
+    const postitColors = [
+      { bg: '#fff5b8', fold: '#e6d68a', pin: '#c94038' }, // 클래식 노랑
+      { bg: '#fdf2d6', fold: '#e3cfa4', pin: '#d48806' }, // 따뜻한 크림
+      { bg: '#fce2e4', fold: '#e3bcc0', pin: '#8c3b46' }, // 연분홍
+      { bg: '#e1f2e5', fold: '#bdd9c4', pin: '#2e6b4e' }, // 연민트
+      { bg: '#e3eef8', fold: '#bed1e3', pin: '#3b5e8c' }  // 연하늘
+    ];
+
+    const notesHtml = capsules.length
       ? capsules
-          .map((c) => {
+          .map((c, idx) => {
+            const seed = hashSeed(`${c.createdAt || ''}|${c.nickname || ''}|${c.content || ''}|${idx}`);
+            const palette = c.isUnlocked
+              ? postitColors[seed % postitColors.length]
+              : { bg: '#e9dec9', fold: '#cbb99a', pin: '#6e5239' }; // 봉인된 캡슐은 빈티지 크라프트지 톤
+
+            // -4.5deg ~ +4.5deg 기울기, 자연스러운 상하/좌우 미세 어긋남
+            const rot = (((seed % 90) / 10) - 4.5).toFixed(1);
+            const offsetY = (seed % 18) - 6; // -6px ~ +11px
+            const offsetX = ((seed >> 4) % 12) - 6; // -6px ~ +5px
+            const useTape = (seed % 3) === 0; // 일부는 마스킹테이프, 일부는 압정
+
             const typeBadge =
               c.capsuleType === 'MEETUP_DAY'
-                ? '🕰️ 북토크날 개봉 캡슐'
+                ? '🕰️ 북토크날 개봉'
                 : c.capsuleType === 'AFTER_FINISH'
-                ? '🗝️ 완독 후 개봉 캡슐'
+                ? '🗝️ 완독 후 개봉'
                 : '🌙 창가 쪽지';
+
+            const fastener = useTape
+              ? `<div class="postit-tape"></div>`
+              : `<div class="postit-pin" style="background:${palette.pin};"></div>`;
+
             return `
-            <div style="
-              background:${c.isUnlocked ? '#fffdf8' : '#efe5d4'};
-              border:1px solid ${c.isUnlocked ? '#d8c4a6' : '#bfa582'};
-              padding:13px 15px; border-radius:12px;
+            <article class="attic-postit ${c.isUnlocked ? '' : 'is-locked'}" style="
+              background:${palette.bg};
+              --rot:${rot}deg;
+              --tx:${offsetX}px;
+              --ty:${offsetY}px;
+              --fold:${palette.fold};
             ">
-              <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:var(--ink-sub); margin-bottom:6px;">
-                <strong>${typeBadge} · ${esc(c.nickname)}</strong>
-                <span>${esc(c.createdAt)}</span>
+              ${fastener}
+              <div class="postit-meta">
+                <strong>${typeBadge}</strong>
+                <span>${esc((c.createdAt || '').slice(5, 16))}</span>
               </div>
-              <div style="font-family:var(--serif); white-space:pre-wrap; color:${c.isUnlocked ? 'var(--ink-main)' : '#7d6349'};">
-                ${esc(c.content)}
-              </div>
-            </div>`;
+              <div class="postit-body">${esc(c.content)}</div>
+              <div class="postit-author">— ${esc(c.nickname)}</div>
+            </article>`;
           })
           .join('')
-      : `<p style="color:var(--ink-sub);">창가에 첫 방명록이나 타임캡슐을 남겨보세요. (월 1회 보충 포인트 +50P)</p>`;
+      : `<div style="grid-column:1/-1; text-align:center; padding:42px 16px; color:#f7e8d0; font-family:var(--serif); font-size:0.95rem;">
+           아직 메모판이 비어 있습니다. 첫 포스트잇을 붙여보세요! (월 1회 보충 포인트 +50P)
+         </div>`;
 
     Attic.openModal(
-      '🌙 다락방 창가 방명록 & 타임캡슐 (월 1회 +50P)',
+      '🌙 다락방 창가 메모판 · 방명록 & 타임캡슐 (월 1회 +50P)',
       `<div>
+        <style>
+          .attic-corkboard {
+            position: relative;
+            background-color: #b78757;
+            background-image:
+              radial-gradient(rgba(74, 44, 20, 0.16) 1px, transparent 0),
+              radial-gradient(rgba(255, 236, 204, 0.16) 1px, transparent 0);
+            background-size: 16px 16px;
+            background-position: 0 0, 8px 8px;
+            border: 8px solid #5a3b25;
+            border-radius: 14px;
+            box-shadow: inset 0 4px 16px rgba(35, 19, 8, 0.45), 0 6px 16px rgba(0,0,0,0.16);
+            padding: 24px 18px 28px;
+            min-height: 280px;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+            gap: 22px 18px;
+            align-items: start;
+          }
+          .attic-postit {
+            position: relative;
+            padding: 20px 14px 14px;
+            border-radius: 2px 2px 14px 2px;
+            box-shadow: 2px 5px 12px rgba(38, 22, 10, 0.28);
+            transform: translate(var(--tx), var(--ty)) rotate(var(--rot));
+            transition: transform 0.2s ease, box-shadow 0.2s ease, z-index 0s;
+            cursor: default;
+            word-break: break-word;
+            min-height: 135px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+          }
+          .attic-postit::after {
+            content: '';
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            width: 16px;
+            height: 16px;
+            background: linear-gradient(135deg, transparent 50%, var(--fold) 50%);
+            border-radius: 0 0 2px 0;
+            opacity: 0.7;
+          }
+          .attic-postit:hover {
+            transform: translate(var(--tx), calc(var(--ty) - 4px)) rotate(0deg) scale(1.04);
+            box-shadow: 4px 12px 22px rgba(30, 16, 6, 0.38);
+            z-index: 20;
+          }
+          .attic-postit.is-locked {
+            border: 1.5px dashed #9e8160;
+          }
+          .postit-pin {
+            position: absolute;
+            top: 7px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.35), inset -2px -2px 3px rgba(0,0,0,0.25), inset 2px 2px 3px rgba(255,255,255,0.45);
+          }
+          .postit-tape {
+            position: absolute;
+            top: -8px;
+            left: 50%;
+            transform: translateX(-50%) rotate(-2deg);
+            width: 48px;
+            height: 16px;
+            background: rgba(255, 250, 235, 0.62);
+            border-left: 1px dotted rgba(160, 130, 95, 0.35);
+            border-right: 1px dotted rgba(160, 130, 95, 0.35);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+          }
+          .postit-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+            font-size: 0.72rem;
+            color: #6b513c;
+            margin-bottom: 8px;
+          }
+          .postit-body {
+            font-family: var(--serif);
+            font-size: 0.9rem;
+            line-height: 1.55;
+            white-space: pre-wrap;
+            color: #2b1d14;
+            margin-bottom: 10px;
+          }
+          .attic-postit.is-locked .postit-body {
+            color: #7a6046;
+            font-style: italic;
+          }
+          .postit-author {
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: #543b28;
+            text-align: right;
+            padding-right: 10px;
+          }
+        </style>
+
         <div style="background:#f2e7d5; padding:14px; border-radius:12px; margin-bottom:16px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
             <select id="sel-cap-type" class="select-field" style="flex:1; min-width:200px;">
@@ -1048,10 +1190,11 @@
           <div id="cap-extra-row" class="hidden" style="margin-bottom:8px;">
             ${renderBookSelectorHtml(curBook ? curBook.bookId : '', 'sel-cap-book')}
           </div>
-          <textarea id="inp-cap-text" class="textarea-field" rows="3" placeholder="다락방 안부 인사나, 책을 펼치기 전의 첫인상·기대감을 봉인해 두세요."></textarea>
-          <button id="btn-save-cap" class="btn-primary" style="margin-top:8px;">✉️ 창가에 쪽지 걸어두기</button>
+          <textarea id="inp-cap-text" class="textarea-field" rows="3" placeholder="다락방 안부 인사나, 책을 펼치기 전의 첫인상·기대감을 포스트잇에 적어 붙여보세요."></textarea>
+          <button id="btn-save-cap" class="btn-primary" style="margin-top:8px;">📌 메모판에 포스트잇 붙이기</button>
         </div>
-        <div style="display:grid; gap:10px;">${listHtml}</div>
+
+        <div class="attic-corkboard">${notesHtml}</div>
       </div>`
     );
 
