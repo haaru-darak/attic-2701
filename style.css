@@ -1,3 +1,4 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap');
 @import url('https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=Pretendard:wght@400;500;600;700&display=swap');
 
 :root {
@@ -14,7 +15,7 @@
   --forest: #35684b;
   --serif: 'Gowun Batang', Georgia, serif;
   --sans: 'Pretendard', -apple-system, BlinkMacSystemFont, sans-serif;
-  --bg-scale: 1.045;
+  --bg-scale: 1.0;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -577,4 +578,9 @@ code {
 input,
 textarea {
   caret-color: auto;
+}
+
+/* 윈도우 10 등 구형 OS에서도 최신 이모지(🪜, 🪵, 🪶, 🪴, 🫖 등) 깨짐 방지 */
+body, button, input, select, textarea {
+  font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif, 'Noto Color Emoji';
 }
