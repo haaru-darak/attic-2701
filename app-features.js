@@ -125,7 +125,7 @@
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="tab-chip ${activeTab === 'SEASON' ? 'active' : ''}" data-shelf-tab="SEASON">🌟 이번 시즌 5권의 책</button>
           <button class="tab-chip ${activeTab === 'MEMBERS' ? 'active' : ''}" data-shelf-tab="MEMBERS">🪵 멤버별 개인 책장 (${members.length}칸)</button>
-          ${me.role !== 'ADMIN' ? `<button class="tab-chip ${activeTab === 'MY_TRINKET' ? 'active' : ''}" data-shelf-tab="MY_TRINKET">🖋️ 내 소품 · 뱃지 설정</button>` : ''}
+          <button class="tab-chip ${activeTab === 'MY_TRINKET' ? 'active' : ''}" data-shelf-tab="MY_TRINKET">🖋️ 내 소품 · 뱃지 설정</button>` : ''}
         </div>
         <button id="btn-Header-logout" class="btn-outline" style="font-size:0.78rem;">🪜 사다리 내려가기</button>
       </div>
