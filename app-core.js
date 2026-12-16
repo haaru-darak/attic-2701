@@ -1476,9 +1476,31 @@
 
     initModalAccessibility();
     document.getElementById('modal-close').addEventListener('click', Attic.closeModal);
-    document.getElementById('modal-backdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'modal-backdrop') Attic.closeModal();
+    initModalAccessibility();
+    document.getElementById('modal-close').addEventListener('click', Attic.closeModal);
+
+    // [수정] 입력창 텍스트 드래그 중 마우스가 팝업 밖으로 나가도 닫히지 않도록 시작점 검증
+    const backdropEl = document.getElementById('modal-backdrop');
+    let backdropDownOnSelf = false;
+    backdropEl.addEventListener('pointerdown', (e) => {
+      backdropDownOnSelf = (e.target === backdropEl);
     });
+    backdropEl.addEventListener('click', (e) => {
+      if (backdropDownOnSelf && e.target === backdropEl) {
+        Attic.closeModal();
+      }
+      backdropDownOnSelf = false;
+    });
+
+    // [추가] 마우스로 버튼 클릭 시 남는 커서 깜빡임 즉시 해제 (키보드 Tab 접근성은 유지)
+    document.addEventListener('click', (e) => {
+      if (e.detail > 0) {
+        const btn = e.target.closest('button');
+        if (btn) btn.blur();
+      }
+    });
+
+    document.getElementById('btn-time-dial').addEventListener('click', openTimeWeatherDialModal);
 
     document.getElementById('btn-time-dial').addEventListener('click', openTimeWeatherDialModal);
     document.getElementById('btn-attendance').addEventListener('click', openAttendanceModal);
