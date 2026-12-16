@@ -13,7 +13,7 @@ window.ATTIC_CONFIG = {
     ENTRY_BG: './images/entry_bg.webp',
     MAIN_BG: './images/attic_main.webp',
     BG_SCALE: 1.0,
-    WINDOW_TRANSPARENT_PNG: false
+    WINDOW_TRANSPARENT_PNG: true
   },
 
   // 3. 환경/감성 연출 세부 조절값
