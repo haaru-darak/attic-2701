@@ -484,7 +484,15 @@
         </div>
       </div>
 
-      <h4 style="font-family:var(--serif); margin-bottom:10px;">🗂️ ${esc(activeMember.nickname)}님의 도서별 독서 아카이브 모아보기</h4>
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <h4 style="font-family:var(--serif); margin:0;">🗂️ ${esc(activeMember.nickname)}님의 도서별 독서 아카이브 모아보기</h4>
+        ${
+          activeMember.uid === (Attic.data.me && Attic.data.me.uid) ||
+          (Attic.data.me && Attic.data.me.role === 'ADMIN')
+            ? `<button id="btn-export-my-pdf" class="btn-primary" style="padding:6px 13px; font-size:0.82rem;">📄 내 독서록 PDF 저장</button>`
+            : ''
+        }
+      </div>
       ${completedBookOptions}
     `;
 
@@ -498,6 +506,11 @@
         if (book) openCompletionTicketModal(activeMember, book);
       };
     });
+
+    const pdfBtn = document.getElementById('btn-export-my-pdf');
+    if (pdfBtn) {
+      pdfBtn.onclick = () => exportMemberReadingLogPdf(activeMember);
+    }
   }
 
   function renderMyTrinketTab(container) {
@@ -702,6 +715,344 @@
         Attic.toast(err.message);
       }
     };
+  }
+
+  /* ================= 2-1. 나만의 다락방 독서록 PDF 내보내기 ================= */
+  function exportMemberReadingLogPdf(member) {
+    const d = Attic.data || {};
+    const books = (d.books || []).slice().sort((a, b) => a.monthNo - b.monthNo);
+    const myRecords = (d.records || []).filter((r) => r.memberUid === member.uid);
+    const myCapsules = (d.capsules || []).filter((c) =>
+      c.memberUid ? c.memberUid === member.uid : c.nickname === member.nickname
+    );
+
+    const clubName = (d.config && d.config.clubName) || '다락방 북클럽';
+    const seasonName = (d.config && d.config.currentSeason) || '';
+    const trinket = getTrinketObj(member.trinketId);
+    const exportDate = new Date().toISOString().slice(0, 10);
+
+    const bookmarkCount = myRecords.filter((r) => r.type === 'BOOKMARK').length;
+    const memoCount = myRecords.filter((r) => r.type === 'MEMO').length;
+    const photoCount = myRecords.filter((r) => r.type === 'PHOTO').length;
+
+    const booksSectionHtml = books
+      .map((b) => {
+        const recs = myRecords.filter((r) => r.bookId === b.bookId);
+        if (!recs.length) return '';
+
+        const bookmarks = recs.filter((r) => r.type === 'BOOKMARK');
+        const memos = recs.filter((r) => r.type === 'MEMO');
+        const photos = recs.filter((r) => r.type === 'PHOTO');
+        const hasQuiz = recs.some((r) => r.type === 'QUIZ');
+
+        return `
+        <section class="book-section">
+          <div class="book-header">
+            <span class="book-badge">${b.monthNo}월차 선정 도서</span>
+            <h2>${esc(b.title)}</h2>
+            <div class="book-meta">${esc(b.author || '')}${hasQuiz ? ' · 🐾 고양이 퀴즈 완주' : ''}</div>
+          </div>
+
+          ${
+            bookmarks.length
+              ? `<div class="sub-block">
+                  <h3>📌 밑줄 그은 문장</h3>
+                  ${bookmarks
+                    .map(
+                      (r) => `<blockquote class="quote-card">
+                        <p>“${esc(r.content)}”</p>
+                        <footer>${r.subInfo ? `${esc(r.subInfo)}p · ` : ''}${esc(r.createdAt || '')}</footer>
+                      </blockquote>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+
+          ${
+            memos.length
+              ? `<div class="sub-block">
+                  <h3>📖 독서 감상 노트</h3>
+                  ${memos
+                    .map(
+                      (r) => `<div class="memo-card">
+                        <div class="memo-text">${esc(r.content)}</div>
+                        <div class="card-date">${esc(r.createdAt || '')}</div>
+                      </div>`
+                    )
+                    .join('')}
+                </div>`
+              : ''
+          }
+
+          ${
+            photos.length
+              ? `<div class="sub-block">
+                  <h3>📷 폴라로이드 사진</h3>
+                  <div class="photo-grid">
+                    ${photos
+                      .map(
+                        (r) => `<figure class="photo-card">
+                          <img src="${esc(r.content)}" alt="책 페이지 사진" />
+                          <figcaption>${esc(r.subInfo || '밑줄 그은 페이지')} <span>(${esc((r.createdAt || '').slice(0, 10))})</span></figcaption>
+                        </figure>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+        </section>`;
+      })
+      .filter(Boolean)
+      .join('');
+
+    const capsulesSectionHtml = myCapsules.length
+      ? `<section class="book-section">
+          <div class="book-header">
+            <span class="book-badge">방명록 & 타임캡슐</span>
+            <h2>🌙 다락방 창가에 남긴 쪽지</h2>
+          </div>
+          <div class="capsule-list">
+            ${myCapsules
+              .map((c) => {
+                const label =
+                  c.capsuleType === 'MEETUP_DAY'
+                    ? '🕰️ 북토크날 개봉'
+                    : c.capsuleType === 'AFTER_FINISH'
+                    ? '🗝️ 완독 후 개봉'
+                    : '🌙 창가 쪽지';
+                return `<div class="memo-card">
+                  <div class="capsule-top"><strong>${label}</strong><span>${esc(c.createdAt || '')}</span></div>
+                  <div class="memo-text">${esc(c.content)}</div>
+                </div>`;
+              })
+              .join('')}
+          </div>
+        </section>`
+      : '';
+
+    const win = window.open('', '_blank');
+    if (!win) {
+      Attic.toast('브라우저 팝업 차단을 해제한 뒤 다시 눌러주세요.', 4000);
+      return;
+    }
+
+    const html = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>${esc(member.nickname)}님의 ${esc(clubName)} 독서록</title>
+  <style>
+    @page { size: A4; margin: 16mm; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: #FAF6F0;
+      color: #291b12;
+      font-family: 'Noto Serif KR', 'Nanum Myeongjo', Georgia, serif;
+      line-height: 1.65;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: #7A1E24;
+      color: #FAF6F0;
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      font-size: 14px;
+    }
+    .toolbar button {
+      background: #FAF6F0;
+      color: #7A1E24;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 16px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .page-wrap {
+      max-width: 780px;
+      margin: 28px auto 48px;
+      padding: 36px 40px;
+      background: #fffdf9;
+      border: 1.5px solid #7A1E24;
+      border-radius: 10px;
+    }
+    .cover-header {
+      text-align: center;
+      padding-bottom: 22px;
+      margin-bottom: 28px;
+      border-bottom: 2px solid #7A1E24;
+    }
+    .club-kicker {
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      color: #7A1E24;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .cover-header h1 {
+      margin: 6px 0 8px;
+      font-size: 26px;
+      color: #291b12;
+    }
+    .cover-sub {
+      font-size: 13px;
+      color: #6b513c;
+    }
+    .summary-strip {
+      display: flex;
+      justify-content: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-top: 14px;
+      padding: 10px 14px;
+      background: #FAF6F0;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #4a3120;
+    }
+    .book-section {
+      margin-bottom: 30px;
+      padding-bottom: 22px;
+      border-bottom: 1px dashed #d6c2a5;
+    }
+    .book-section:last-child { border-bottom: none; }
+    .book-header { margin-bottom: 14px; break-after: avoid; }
+    .book-badge {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 9px;
+      border-radius: 99px;
+      background: #7A1E24;
+      color: #FAF6F0;
+      font-family: -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+    }
+    .book-header h2 { margin: 6px 0 2px; font-size: 19px; color: #291b12; }
+    .book-meta { font-size: 13px; color: #7a5c43; }
+    .sub-block { margin-top: 14px; }
+    .sub-block h3 { font-size: 14px; color: #7A1E24; margin: 0 0 8px; break-after: avoid; }
+    .quote-card {
+      margin: 0 0 10px;
+      padding: 12px 15px;
+      background: #FAF6F0;
+      border-left: 3.5px solid #7A1E24;
+      border-radius: 6px;
+      break-inside: avoid;
+    }
+    .quote-card p { margin: 0 0 6px; white-space: pre-wrap; font-size: 14px; }
+    .quote-card footer { font-size: 11px; color: #7a5c43; text-align: right; }
+    .memo-card {
+      padding: 12px 14px;
+      background: #fff;
+      border: 1px solid #e2d2ba;
+      border-radius: 8px;
+      margin-bottom: 10px;
+      break-inside: avoid;
+    }
+    .memo-text { white-space: pre-wrap; font-size: 14px; }
+    .card-date, .capsule-top {
+      font-size: 11px;
+      color: #7a5c43;
+      margin-top: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .capsule-top { margin-top: 0; margin-bottom: 6px; }
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .photo-card {
+      margin: 0;
+      padding: 8px;
+      background: #fff;
+      border: 1px solid #dfd0b8;
+      border-radius: 6px;
+      break-inside: avoid;
+    }
+    .photo-card img {
+      width: 100%;
+      max-height: 230px;
+      object-fit: cover;
+      border-radius: 4px;
+      display: block;
+    }
+    .photo-card figcaption {
+      font-size: 12px;
+      color: #4a3120;
+      margin-top: 6px;
+    }
+    .photo-card figcaption span { color: #8c7056; font-size: 11px; }
+    .empty-msg { text-align: center; color: #7a5c43; padding: 36px 0; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .page-wrap { max-width: none; margin: 0; padding: 0; border: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>인쇄 창에서 대상을 <strong>'PDF로 저장'</strong>으로 선택해 소장하세요.</span>
+    <button onclick="window.print()">🖨️ PDF로 저장 / 인쇄</button>
+  </div>
+  <main class="page-wrap">
+    <header class="cover-header">
+      <div class="club-kicker">${esc(clubName)} ${seasonName ? `· ${esc(seasonName)}` : ''}</div>
+      <h1>${trinket.icon} ${esc(member.nickname)}님의 독서 아카이브</h1>
+      <div class="cover-sub">발급일: ${exportDate} · 다락방 소품: ${esc(trinket.name)}</div>
+      <div class="summary-strip">
+        <span>📌 북마크 <strong>${bookmarkCount}</strong>건</span>
+        <span>📖 감상 <strong>${memoCount}</strong>건</span>
+        <span>📷 사진 <strong>${photoCount}</strong>장</span>
+        <span>🌙 방명록 <strong>${myCapsules.length}</strong>건</span>
+        <span>✨ 시즌 <strong>${member.seasonPoints}P</strong></span>
+      </div>
+    </header>
+    ${booksSectionHtml || capsulesSectionHtml ? booksSectionHtml + capsulesSectionHtml : '<p class="empty-msg">아직 저장된 독서 기록이 없습니다.</p>'}
+  </main>
+  <script>
+    window.addEventListener('load', function () {
+      var imgs = Array.prototype.slice.call(document.images || []);
+      var done = false;
+      function triggerPrint() {
+        if (done) return;
+        done = true;
+        window.print();
+      }
+      if (!imgs.length) {
+        setTimeout(triggerPrint, 250);
+        return;
+      }
+      var left = imgs.length;
+      imgs.forEach(function (img) {
+        if (img.complete) {
+          if (--left === 0) setTimeout(triggerPrint, 250);
+        } else {
+          img.onload = img.onerror = function () {
+            if (--left === 0) setTimeout(triggerPrint, 250);
+          };
+        }
+      });
+      setTimeout(triggerPrint, 2000);
+    });
+  <\/script>
+</body>
+</html>`;
+
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
   }
 
   /* ================= 3. 코타츠 폴라로이드 사진첩 (자동 압축 -> 개인 구글 드라이브 DB) ================= */
